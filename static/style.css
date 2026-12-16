@@ -28,7 +28,9 @@ textarea { background:#2a313c; color:var(--text); border:1px solid var(--line); 
 .map-group-head button { background:none; border:0; padding:2px 0; cursor:pointer; color:inherit; }
 .map-group-head .map-group-fold { padding:2px 6px; }
 .map-group-name { flex:1; text-align:left; font-weight:600; font-size:1em; }
-.map-sidebar .map-group-body > label { display:flex; align-items:center; gap:6px; margin:4px 0; }
+.map-sidebar .map-group-body > label, .map-personal-item { display:flex; align-items:center; gap:6px; margin:4px 0; }
+.map-personal-item { width:100%; text-align:left; background:none; border:0; padding:2px 0; color:inherit; }
+.map-personal-item img, .map-personal-item > span:first-child { width:24px; height:24px; object-fit:contain; flex:none; }
 .map-sidebar input[type=range] { width:90px; padding:0; }
 .map-category > span:last-of-type { flex:1; min-width:0; }
 .map-category img, .map-category > span:not(:last-of-type) { width:24px; height:24px; object-fit:contain; flex:none; overflow:hidden; }

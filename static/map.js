@@ -10,7 +10,7 @@ const MAP_NAMES = Object.values(MAP_CATEGORIES).flat();
 const MAP_DEFAULTS = { state: "0", grid: true, fixedOpacity: 100, fixedDoneOpacity: 35, personalOpacity: 100, personalDoneOpacity: 35, fixedSize: 32, personalSize: 32, fixedHideDone: false, personalHideDone: false, personalVisible: true, hidden: [], markers: [] };
 let mapImageFiles = [], mapData = structuredClone(MAP_DEFAULTS), leafletMap, tileLayer, tileState, gridLayer, markerLayer, mapSaveQueue = Promise.resolve();
 let gridStep = 0, gridLabels = [];
-const mapOpenGroups = new Set();
+const mapOpenGroups = new Set(), mapMarkerRefs = new Map();
 
 function validMap(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return false;
@@ -129,6 +129,7 @@ function drawMap() {
   }
   updateGrid();
   markerLayer.clearLayers();
+  mapMarkerRefs.clear();
   for (const m of mapData.markers) {
     const fixed = m.kind === "fixed", prefix = fixed ? "fixed" : "personal";
     if (!markerOnMap(m, mapData.state) || (fixed && mapData.hidden.includes(m.category)) || (!fixed && !mapData.personalVisible) || (m.done && mapData[prefix + "HideDone"])) continue;
@@ -136,6 +137,7 @@ function drawMap() {
     const icon = L.divIcon({ className: "map-marker", html: iconMarkup(fixed ? m.category : m.icon), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
     const marker = L.marker([-m.y / 32, m.x / 32], { pane: "mapMarkers", icon, opacity: mapData[prefix + (m.done ? "DoneOpacity" : "Opacity")] / 100 }).addTo(markerLayer);
     marker.bindTooltip(m.title || m.category);
+    mapMarkerRefs.set(m.id, marker);
     const box = document.createElement("div");
     const title = document.createElement("strong"); title.textContent = m.title || m.category; box.append(title);
     const desc = document.createElement("p"); desc.textContent = m.description; box.append(desc);
@@ -161,14 +163,14 @@ function editMapMarker(marker, x, y) {
     <label class="field"><span>${t("map.title")}</span><input name="title" maxlength="200" value="${esc(m.title)}" required></label>
     <label class="field"><span>${t("map.description")}</span><textarea name="description" maxlength="4000">${esc(m.description)}</textarea></label>
     <label class="field" id="map-fixed-category"><span>${t("map.category")}</span><select name="fixedCategory">${options}</select></label>
-    <label class="field" id="map-personal-category"><span>${t("map.category")}</span><select name="personalCategory">${personalOptions}</select></label>
+    <label class="field" id="map-personal-category" ${STATIC_MODE ? "hidden" : ""}><span>${t("map.category")}</span><select name="personalCategory">${personalOptions}</select></label>
     <label class="field" id="map-personal-icon"><span>${t("map.icon")}</span><input name="icon" maxlength="200" value="${esc(m.icon)}"></label>
     <div class="row"><label>X <input name="x" type="number" min="0" max="7168" step="any" value="${m.x}" required></label><label>Y <input name="y" type="number" min="0" max="7168" step="any" value="${m.y}" required></label></div>
     <label><input name="done" type="checkbox" ${m.done ? "checked" : ""}> ${t("map.done")}</label>`, async (form) => {
     const d = new FormData(form), kind = d.get("kind"), mapState = d.get("mapState");
     if (!["both", "0", "1"].includes(mapState)) { toast(t("err.invalid")); return false; }
-    const next = { id: marker?.id || crypto.randomUUID(), kind, mapState, title: d.get("title").trim(), description: d.get("description"), category: kind === "fixed" ? d.get("fixedCategory") : d.get("personalCategory").trim(), icon: d.get("icon").trim(), x: Number(d.get("x")), y: Number(d.get("y")), done: d.has("done") };
-    if (!next.title || !next.category) { toast(t("map.required")); return false; }
+    const next = { id: marker?.id || crypto.randomUUID(), kind, mapState, title: d.get("title").trim(), description: d.get("description"), category: kind === "fixed" ? d.get("fixedCategory") : STATIC_MODE ? (marker?.category ?? "") : d.get("personalCategory").trim(), icon: d.get("icon").trim(), x: Number(d.get("x")), y: Number(d.get("y")), done: d.has("done") };
+    if (!next.title || (!next.category && !STATIC_MODE)) { toast(t("map.required")); return false; }
     const previous = structuredClone(mapData.markers);
     if (marker) mapData.markers = mapData.markers.map((item) => item.id === marker.id ? next : item);
     else mapData.markers.push(next);
@@ -178,7 +180,7 @@ function editMapMarker(marker, x, y) {
   const form = $("#dlg-form"), update = () => {
     const fixed = form.elements.kind.value === "fixed";
     $("#map-fixed-category").hidden = !fixed;
-    $("#map-personal-category").hidden = fixed;
+    $("#map-personal-category").hidden = fixed || STATIC_MODE;
     $("#map-personal-icon").hidden = fixed;
   };
   form.elements.kind.onchange = update; update();
@@ -205,8 +207,17 @@ function renderMap() {
       ${kind === "personal" ? `<label><input type="checkbox" data-map-bool="personalVisible" ${mapData.personalVisible ? "checked" : ""} ${disabled}> ${t("map.visible")}</label>` : ""}
       ${[["Opacity", "opacity"], ["DoneOpacity", "doneOpacity"], ["Size", "size"]].map(([key, label]) => `<label>${t("map." + label)} <input type="range" min="${key === "Size" ? 12 : 0}" max="${key === "Size" ? 80 : 100}" value="${mapData[kind + key]}" data-map-range="${kind + key}" ${disabled}><output>${mapData[kind + key]}</output></label>`).join("")}
       <label><input type="checkbox" data-map-bool="${kind}HideDone" ${mapData[kind + "HideDone"] ? "checked" : ""} ${disabled}> ${t("map.hideDone")}</label></details>`).join("")}
-    ${Object.entries(MAP_CATEGORIES).map(([category, names]) => `<div class="map-group" data-map-group="${esc(category)}"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="${esc(category)}">${esc(category)}</button><button type="button" class="map-group-fold" data-map-group-fold="${esc(category)}" aria-expanded="${mapOpenGroups.has(category)}">${mapOpenGroups.has(category) ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has(category) ? "" : "hidden"}>${names.map((name) => `<label class="map-category"><input type="checkbox" data-map-category="${esc(name)}" ${mapData.hidden.includes(name) ? "" : "checked"} ${disabled}>${iconMarkup(name)}<span>${esc(name)}</span><b data-map-count="${esc(name)}"></b></label>`).join("")}</div></div>`).join("")}`;
+    ${Object.entries(MAP_CATEGORIES).map(([category, names]) => `<div class="map-group" data-map-group="${esc(category)}"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="${esc(category)}">${esc(category)}</button><button type="button" class="map-group-fold" data-map-group-fold="${esc(category)}" aria-expanded="${mapOpenGroups.has(category)}">${mapOpenGroups.has(category) ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has(category) ? "" : "hidden"}>${names.map((name) => `<label class="map-category"><input type="checkbox" data-map-category="${esc(name)}" ${mapData.hidden.includes(name) ? "" : "checked"} ${disabled}>${iconMarkup(name)}<span>${esc(name)}</span><b data-map-count="${esc(name)}"></b></label>`).join("")}</div></div>`)    .join("")}
+        <div class="map-group" data-map-group="__personal"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="__personal">${t("map.personal")} (${mapData.markers.filter((m) => m.kind === "personal").length})</button><button type="button" class="map-group-fold" data-map-group-fold="__personal" aria-expanded="${mapOpenGroups.has("__personal")}">${mapOpenGroups.has("__personal") ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has("__personal") ? "" : "hidden"}>${mapData.markers.filter((m) => m.kind === "personal").map((m) => `<button type="button" class="map-personal-item" data-map-personal="${esc(m.id)}">${iconMarkup(m.icon)}<span>${esc(m.title || m.category)}</span></button>`).join("")}</div></div>`;
   updateMapCounts();
+  sidebar.querySelectorAll("[data-map-personal]").forEach((el) => {
+    el.onclick = () => {
+      const m = mapData.markers.find((v) => v.id === el.dataset.mapPersonal);
+      if (!m || !leafletMap) return;
+      leafletMap.setView([-m.y / 32, m.x / 32], Math.max(leafletMap.getZoom(), 3));
+      mapMarkerRefs.get(m.id)?.openPopup();
+    };
+  });
   sidebar.querySelectorAll("[data-map-group-fold]").forEach((el) => {
     el.onclick = () => {
       const group = el.dataset.mapGroupFold, body = el.closest(".map-group").querySelector(".map-group-body");
@@ -218,6 +229,13 @@ function renderMap() {
   });
   sidebar.querySelectorAll("[data-map-group-toggle]").forEach((el) => {
     el.onclick = () => {
+      if (el.dataset.mapGroupToggle === "__personal") {
+        mapData.personalVisible = !mapData.personalVisible;
+        const box = sidebar.querySelector("[data-map-bool=personalVisible]");
+        if (box) box.checked = mapData.personalVisible;
+        queueMapSave(); drawMap();
+        return;
+      }
       const names = MAP_CATEGORIES[el.dataset.mapGroupToggle], show = names.some((n) => mapData.hidden.includes(n));
       mapData.hidden = mapData.hidden.filter((n) => !names.includes(n));
       if (!show) mapData.hidden.push(...names);
