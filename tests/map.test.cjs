@@ -45,6 +45,18 @@ test("map backup rejects duplicate markers and coordinates outside the map", () 
   assert.equal(map.valid(data), false);
 });
 
+test("map validation checks personal subcategories", () => {
+  const data = structuredClone(map.defaults);
+  data.personalCategories.push({ id: "a", name: "Base", icon: "🏠", color: "#aabbcc" });
+  assert.equal(map.valid(data), true);
+  delete data.personalCategories;
+  assert.equal(map.valid(data), true);
+  data.personalCategories = [{ id: "a", name: "Base", icon: "", color: "red" }];
+  assert.equal(map.valid(data), false);
+  data.personalCategories = [{ id: "a", name: "A", icon: "", color: "#000000" }, { id: "a", name: "B", icon: "", color: "#000000" }];
+  assert.equal(map.valid(data), false);
+});
+
 test("marker map assignments filter both marker types and preserve older backups", () => {
   for (const kind of ["fixed", "personal"]) {
     const marker = { id: kind, kind, title: "Test", description: "", icon: "", category: "Keycard", done: false, x: 0, y: 0 };

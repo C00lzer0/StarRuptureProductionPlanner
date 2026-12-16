@@ -7,7 +7,7 @@ const MAP_CATEGORIES = {
   Blueprints: ["Anti-Radiation Covers", "Chemicals", "Condenser", "Electromagnetic Coil", "Electronics", "Explosive Charge", "Goethite Lattice", "Hardening Agent", "Heat Shield", "Nanosyringe", "Plastic Dust", "Rotor", "Stabilizer", "Stator", "Synthetic Silicon", "Tube", "Turbine", "Uberfilament", "Valve"],
 };
 const MAP_NAMES = Object.values(MAP_CATEGORIES).flat();
-const MAP_DEFAULTS = { state: "0", grid: true, fixedOpacity: 100, fixedDoneOpacity: 35, personalOpacity: 100, personalDoneOpacity: 35, fixedSize: 32, personalSize: 32, fixedHideDone: false, personalHideDone: false, personalVisible: true, hidden: [], markers: [] };
+const MAP_DEFAULTS = { state: "0", grid: true, fixedOpacity: 100, fixedDoneOpacity: 35, personalOpacity: 100, personalDoneOpacity: 35, fixedSize: 32, personalSize: 32, fixedHideDone: false, personalHideDone: false, personalVisible: true, hidden: [], markers: [], personalCategories: [], hiddenPersonal: [] };
 let mapImageFiles = [], mapData = structuredClone(MAP_DEFAULTS), leafletMap, tileLayer, tileState, gridLayer, markerLayer, mapSaveQueue = Promise.resolve();
 let gridStep = 0, gridLabels = [];
 const mapOpenGroups = new Set(), mapMarkerRefs = new Map();
@@ -18,16 +18,26 @@ function validMap(data) {
   return ["0", "1"].includes(data.state) && ["grid", "fixedHideDone", "personalHideDone", "personalVisible"].every((k) => typeof data[k] === "boolean") &&
     ["fixedOpacity", "fixedDoneOpacity", "personalOpacity", "personalDoneOpacity"].every((k) => Number.isFinite(data[k]) && data[k] >= 0 && data[k] <= 100) &&
     ["fixedSize", "personalSize"].every((k) => Number.isFinite(data[k]) && data[k] >= 12 && data[k] <= 80) &&
-    Array.isArray(data.hidden) && data.hidden.every((v) => MAP_NAMES.includes(v)) && Array.isArray(data.markers) &&
+    Array.isArray(data.hidden) && data.hidden.every((v) => MAP_NAMES.includes(v)) && Array.isArray(data.markers) && validPersonalCategories(data.personalCategories) && (data.hiddenPersonal === undefined || (Array.isArray(data.hiddenPersonal) && data.hiddenPersonal.every((v) => typeof v === "string"))) &&
     new Set(data.markers.map((m) => m?.id)).size === data.markers.length &&
     data.markers.every((m) => m && typeof m.id === "string" && ["fixed", "personal"].includes(m.kind) && typeof m.title === "string" && typeof m.description === "string" && typeof m.icon === "string" && typeof m.category === "string" && (m.kind !== "fixed" || MAP_NAMES.includes(m.category)) && (m.mapState === undefined || ["both", "0", "1"].includes(m.mapState)) && typeof m.done === "boolean" && Number.isFinite(m.x) && m.x >= 0 && m.x <= 7168 && Number.isFinite(m.y) && m.y >= 0 && m.y <= 7168);
+}
+function validPersonalCategories(list) {
+  if (list === undefined) return true;
+  return Array.isArray(list) && list.length <= 200 && new Set(list.map((c) => c?.id)).size === list.length &&
+    list.every((c) => c && typeof c.id === "string" && c.id && typeof c.name === "string" && c.name.trim() && c.name.length <= 100 && typeof c.icon === "string" && c.icon.length <= 200 && /^#[0-9a-f]{6}$/i.test(c.color));
+}
+function personalCategory(id) { return mapData.personalCategories.find((c) => c.id === id); }
+function contrastColor(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? "#111111" : "#ffffff";
 }
 function markerOnMap(marker, state) { return marker.mapState === undefined || marker.mapState === "both" || marker.mapState === state; }
 async function loadMapData() {
   if (!auth.user) { mapData = structuredClone(MAP_DEFAULTS); return; }
   const data = await api("GET", "/map");
   if (!validMap(data)) throw new Error("Invalid saved map data");
-  mapData = Object.keys(data).length ? data : structuredClone(MAP_DEFAULTS);
+  mapData = Object.keys(data).length ? { ...structuredClone(MAP_DEFAULTS), ...data } : structuredClone(MAP_DEFAULTS);
 }
 function saveMap() {
   if (!auth.user) return Promise.resolve();
@@ -132,14 +142,21 @@ function drawMap() {
   mapMarkerRefs.clear();
   for (const m of mapData.markers) {
     const fixed = m.kind === "fixed", prefix = fixed ? "fixed" : "personal";
-    if (!markerOnMap(m, mapData.state) || (fixed && mapData.hidden.includes(m.category)) || (!fixed && !mapData.personalVisible) || (m.done && mapData[prefix + "HideDone"])) continue;
+    if (!markerOnMap(m, mapData.state) || (fixed && mapData.hidden.includes(m.category)) || (!fixed && !mapData.personalVisible) || (!fixed && mapData.hiddenPersonal.includes(personalCategory(m.category)?.id ?? "")) || (m.done && mapData[prefix + "HideDone"])) continue;
     const size = mapData[prefix + "Size"];
-    const icon = L.divIcon({ className: "map-marker", html: iconMarkup(fixed ? m.category : m.icon), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+    let icon;
+    if (fixed) icon = L.divIcon({ className: "map-marker", html: iconMarkup(m.category), iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+    else {
+      const color = personalCategory(m.category)?.color ?? "#808080";
+      icon = L.divIcon({ className: "map-marker-rect", iconSize: [0, 0], iconAnchor: [0, 0],
+        html: `<div class="map-pm" style="--c:${color};--fg:${contrastColor(color)};height:${size}px;font-size:${Math.round(size * 0.5)}px">${m.icon ? `<span class="map-pm-icon">${iconMarkup(m.icon)}</span>` : ""}<span>${esc(m.title)}</span></div>` });
+    }
     const marker = L.marker([-m.y / 32, m.x / 32], { pane: "mapMarkers", icon, opacity: mapData[prefix + (m.done ? "DoneOpacity" : "Opacity")] / 100 }).addTo(markerLayer);
-    marker.bindTooltip(m.title || m.category);
+    const label = m.title || (fixed ? m.category : personalCategory(m.category)?.name ?? "");
+    marker.bindTooltip(label);
     mapMarkerRefs.set(m.id, marker);
     const box = document.createElement("div");
-    const title = document.createElement("strong"); title.textContent = m.title || m.category; box.append(title);
+    const title = document.createElement("strong"); title.textContent = label; box.append(title);
     const desc = document.createElement("p"); desc.textContent = m.description; box.append(desc);
     if (auth.user) {
       const done = document.createElement("button"); done.textContent = t(m.done ? "map.undo" : "map.done"); done.onclick = () => { m.done = !m.done; queueMapSave(); renderMap(); };
@@ -154,8 +171,7 @@ function drawMap() {
 function editMapMarker(marker, x, y) {
   const m = marker || { kind: "personal", title: "", description: "", category: MAP_NAMES[0], icon: "", done: false, x: Math.round(x), y: Math.round(y) };
   const options = MAP_NAMES.map((n) => `<option value="${esc(n)}" ${m.category === n ? "selected" : ""}>${esc(n)}</option>`).join("");
-    const personalNames = m.kind === "personal" && m.category && !MAP_NAMES.includes(m.category) ? [m.category, ...MAP_NAMES] : MAP_NAMES;
-    const personalOptions = personalNames.map((n) => `<option value="${esc(n)}" ${m.category === n ? "selected" : ""}>${esc(n)}</option>`).join("");
+    const personalOptions = `<option value="">${t("map.subNone")}</option>` + mapData.personalCategories.map((c) => `<option value="${esc(c.id)}" ${m.kind === "personal" && m.category === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     const fixedKind = STATIC_MODE ? "" : `<option value="fixed" ${m.kind === "fixed" ? "selected" : ""}>${t("map.fixed")}</option>`;
   openDialog(t(marker ? "map.editMarker" : "map.addMarker"), `
     <label class="field"><span>${t("map.kind")}</span><select name="kind"><option value="personal" ${m.kind === "personal" ? "selected" : ""}>${t("map.personal")}</option>${fixedKind}</select></label>
@@ -163,14 +179,14 @@ function editMapMarker(marker, x, y) {
     <label class="field"><span>${t("map.title")}</span><input name="title" maxlength="200" value="${esc(m.title)}" required></label>
     <label class="field"><span>${t("map.description")}</span><textarea name="description" maxlength="4000">${esc(m.description)}</textarea></label>
     <label class="field" id="map-fixed-category"><span>${t("map.category")}</span><select name="fixedCategory">${options}</select></label>
-    <label class="field" id="map-personal-category" ${STATIC_MODE ? "hidden" : ""}><span>${t("map.category")}</span><select name="personalCategory">${personalOptions}</select></label>
+    <label class="field" id="map-personal-category"><span>${t("map.subcategory")}</span><select name="personalCategory">${personalOptions}</select></label>
     <label class="field" id="map-personal-icon"><span>${t("map.icon")}</span><input name="icon" maxlength="200" value="${esc(m.icon)}"></label>
     <div class="row"><label>X <input name="x" type="number" min="0" max="7168" step="any" value="${m.x}" required></label><label>Y <input name="y" type="number" min="0" max="7168" step="any" value="${m.y}" required></label></div>
     <label><input name="done" type="checkbox" ${m.done ? "checked" : ""}> ${t("map.done")}</label>`, async (form) => {
     const d = new FormData(form), kind = d.get("kind"), mapState = d.get("mapState");
     if (!["both", "0", "1"].includes(mapState)) { toast(t("err.invalid")); return false; }
-    const next = { id: marker?.id || crypto.randomUUID(), kind, mapState, title: d.get("title").trim(), description: d.get("description"), category: kind === "fixed" ? d.get("fixedCategory") : STATIC_MODE ? (marker?.category ?? "") : d.get("personalCategory").trim(), icon: d.get("icon").trim(), x: Number(d.get("x")), y: Number(d.get("y")), done: d.has("done") };
-    if (!next.title || (!next.category && !STATIC_MODE)) { toast(t("map.required")); return false; }
+    const next = { id: marker?.id || crypto.randomUUID(), kind, mapState, title: d.get("title").trim(), description: d.get("description"), category: kind === "fixed" ? d.get("fixedCategory") : d.get("personalCategory"), icon: d.get("icon").trim(), x: Number(d.get("x")), y: Number(d.get("y")), done: d.has("done") };
+    if (!next.title || (kind === "fixed" && !next.category)) { toast(t("map.required")); return false; }
     const previous = structuredClone(mapData.markers);
     if (marker) mapData.markers = mapData.markers.map((item) => item.id === marker.id ? next : item);
     else mapData.markers.push(next);
@@ -180,10 +196,37 @@ function editMapMarker(marker, x, y) {
   const form = $("#dlg-form"), update = () => {
     const fixed = form.elements.kind.value === "fixed";
     $("#map-fixed-category").hidden = !fixed;
-    $("#map-personal-category").hidden = fixed || STATIC_MODE;
+    $("#map-personal-category").hidden = fixed;
     $("#map-personal-icon").hidden = fixed;
   };
   form.elements.kind.onchange = update; update();
+}
+
+function personalSubHtml(c) {
+  const id = c?.id ?? "";
+  const markers = mapData.markers.filter((m) => m.kind === "personal" && (c ? m.category === id : !personalCategory(m.category)));
+  const color = c?.color ?? "#808080";
+  const check = `<input type="checkbox" data-map-personal-cat="${esc(id)}" style="accent-color:${color}" ${mapData.hiddenPersonal.includes(id) ? "" : "checked"}>`;
+  const head = c
+    ? `${check}${c.icon ? `<span class="map-sub-icon">${iconMarkup(c.icon)}</span>` : ""}<span class="map-sub-name">${esc(c.name)}</span><b>${markers.length}</b><button type="button" data-map-sub-edit="${esc(id)}" title="${t("common.edit")}">✎</button><button type="button" class="danger" data-map-sub-del="${esc(id)}" title="${t("common.delete")}">✕</button>`
+    : `${check}<span class="map-sub-name">${t("map.subNone")}</span><b>${markers.length}</b>`;
+  return `<div class="map-sub-group"><div class="map-sub">${head}</div>${markers.map((m) => `<button type="button" class="map-personal-item" data-map-personal="${esc(m.id)}">${m.icon ? `<span class="map-sub-icon">${iconMarkup(m.icon)}</span>` : ""}<span>${esc(m.title)}</span></button>`).join("")}</div>`;
+}
+
+function editPersonalCategory(category) {
+  const c = category || { id: "", name: "", icon: "", color: "#808080" };
+  openDialog(t(category ? "map.subEdit" : "map.subAdd"), `
+    <label class="field"><span>${t("map.subName")}</span><input name="name" maxlength="100" value="${esc(c.name)}" required></label>
+    <label class="field"><span>${t("map.icon")}</span><input name="icon" maxlength="200" value="${esc(c.icon)}"></label>
+    <label class="field"><span>${t("map.subColor")}</span><input name="color" type="color" value="${esc(c.color)}"></label>`, async (form) => {
+    const d = new FormData(form), name = d.get("name").trim();
+    if (!name) { toast(t("map.required")); return false; }
+    const next = { id: c.id || crypto.randomUUID(), name, icon: d.get("icon").trim(), color: d.get("color") };
+    const previous = structuredClone(mapData.personalCategories);
+    mapData.personalCategories = category ? mapData.personalCategories.map((v) => v.id === c.id ? next : v) : [...mapData.personalCategories, next];
+    try { await saveMap(); } catch (e) { mapData.personalCategories = previous; throw e; }
+    renderMap();
+  });
 }
 
 function renderMap() {
@@ -208,8 +251,30 @@ function renderMap() {
       ${[["Opacity", "opacity"], ["DoneOpacity", "doneOpacity"], ["Size", "size"]].map(([key, label]) => `<label>${t("map." + label)} <input type="range" min="${key === "Size" ? 12 : 0}" max="${key === "Size" ? 80 : 100}" value="${mapData[kind + key]}" data-map-range="${kind + key}" ${disabled}><output>${mapData[kind + key]}</output></label>`).join("")}
       <label><input type="checkbox" data-map-bool="${kind}HideDone" ${mapData[kind + "HideDone"] ? "checked" : ""} ${disabled}> ${t("map.hideDone")}</label></details>`).join("")}
     ${Object.entries(MAP_CATEGORIES).map(([category, names]) => `<div class="map-group" data-map-group="${esc(category)}"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="${esc(category)}">${esc(category)}</button><button type="button" class="map-group-fold" data-map-group-fold="${esc(category)}" aria-expanded="${mapOpenGroups.has(category)}">${mapOpenGroups.has(category) ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has(category) ? "" : "hidden"}>${names.map((name) => `<label class="map-category"><input type="checkbox" data-map-category="${esc(name)}" ${mapData.hidden.includes(name) ? "" : "checked"} ${disabled}>${iconMarkup(name)}<span>${esc(name)}</span><b data-map-count="${esc(name)}"></b></label>`).join("")}</div></div>`)    .join("")}
-        <div class="map-group" data-map-group="__personal"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="__personal">${t("map.personal")} (${mapData.markers.filter((m) => m.kind === "personal").length})</button><button type="button" class="map-group-fold" data-map-group-fold="__personal" aria-expanded="${mapOpenGroups.has("__personal")}">${mapOpenGroups.has("__personal") ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has("__personal") ? "" : "hidden"}>${mapData.markers.filter((m) => m.kind === "personal").map((m) => `<button type="button" class="map-personal-item" data-map-personal="${esc(m.id)}">${iconMarkup(m.icon)}<span>${esc(m.title || m.category)}</span></button>`).join("")}</div></div>`;
+        <div class="map-group" data-map-group="__personal"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="__personal">${t("map.personal")} (${mapData.markers.filter((m) => m.kind === "personal").length})</button><button type="button" id="map-sub-add" class="map-group-fold" title="${t("map.subAdd")}">+</button><button type="button" class="map-group-fold" data-map-group-fold="__personal" aria-expanded="${mapOpenGroups.has("__personal")}">${mapOpenGroups.has("__personal") ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has("__personal") ? "" : "hidden"}>
+                  ${personalSubHtml(null)}${mapData.personalCategories.map(personalSubHtml).join("")}</div></div>`;
   updateMapCounts();
+  $("#map-sub-add").onclick = () => editPersonalCategory();
+  sidebar.querySelectorAll("[data-map-personal-cat]").forEach((el) => {
+    el.onchange = () => {
+      const id = el.dataset.mapPersonalCat;
+      mapData.hiddenPersonal = mapData.hiddenPersonal.filter((v) => v !== id);
+      if (!el.checked) mapData.hiddenPersonal.push(id);
+      queueMapSave(); drawMap();
+    };
+  });
+  sidebar.querySelectorAll("[data-map-sub-edit]").forEach((el) => { el.onclick = () => editPersonalCategory(personalCategory(el.dataset.mapSubEdit)); });
+  sidebar.querySelectorAll("[data-map-sub-del]").forEach((el) => {
+    el.onclick = async () => {
+      if (!confirm(t("map.subDeleteConfirm"))) return;
+      const id = el.dataset.mapSubDel, previous = structuredClone(mapData);
+      mapData.personalCategories = mapData.personalCategories.filter((c) => c.id !== id);
+      mapData.hiddenPersonal = mapData.hiddenPersonal.filter((v) => v !== id);
+      mapData.markers.forEach((m) => { if (m.kind === "personal" && m.category === id) m.category = ""; });
+      try { await saveMap(); } catch { mapData = previous; }
+      renderMap();
+    };
+  });
   sidebar.querySelectorAll("[data-map-personal]").forEach((el) => {
     el.onclick = () => {
       const m = mapData.markers.find((v) => v.id === el.dataset.mapPersonal);
@@ -230,9 +295,13 @@ function renderMap() {
   sidebar.querySelectorAll("[data-map-group-toggle]").forEach((el) => {
     el.onclick = () => {
       if (el.dataset.mapGroupToggle === "__personal") {
-        mapData.personalVisible = !mapData.personalVisible;
+        const ids = ["", ...mapData.personalCategories.map((c) => c.id)];
+        const show = !mapData.personalVisible || ids.some((id) => mapData.hiddenPersonal.includes(id));
+        mapData.hiddenPersonal = show ? [] : ids;
+        if (show) mapData.personalVisible = true;
         const box = sidebar.querySelector("[data-map-bool=personalVisible]");
         if (box) box.checked = mapData.personalVisible;
+        el.closest(".map-group").querySelectorAll("[data-map-personal-cat]").forEach((b) => { b.checked = show; });
         queueMapSave(); drawMap();
         return;
       }
@@ -243,7 +312,7 @@ function renderMap() {
       queueMapSave(); drawMap();
     };
   });
-  $("#map-show-all").onclick = () => { mapData.hidden = []; mapData.personalVisible = true; mapData.fixedHideDone = false; mapData.personalHideDone = false; queueMapSave(); renderMap(); };
+  $("#map-show-all").onclick = () => { mapData.hidden = []; mapData.hiddenPersonal = []; mapData.personalVisible = true; mapData.fixedHideDone = false; mapData.personalHideDone = false; queueMapSave(); renderMap(); };
   $("#map-hide-all").onclick = () => { mapData.hidden = [...MAP_NAMES]; mapData.personalVisible = false; queueMapSave(); renderMap(); };
   sidebar.querySelectorAll("[data-map-range]").forEach((el) => { el.oninput = () => { mapData[el.dataset.mapRange] = Number(el.value); el.nextElementSibling.value = el.value; drawMap(); }; el.onchange = () => queueMapSave(); });
   sidebar.querySelectorAll("[data-map-bool]").forEach((el) => { el.onchange = () => { mapData[el.dataset.mapBool] = el.checked; queueMapSave(); drawMap(); }; });

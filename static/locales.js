@@ -671,6 +671,7 @@ Object.assign(RESOURCES.en.translation, {
   "map.opacity": "Opacity", "map.doneOpacity": "Done opacity", "map.size": "Size", "map.hideDone": "Hide done markers",
   "map.showAll": "Show all", "map.hideAll": "Hide all", "map.addMarker": "Add marker", "map.editMarker": "Edit marker",
   "map.deleteConfirm": "Delete this marker?", "map.required": "Title and category are required.",
+  "map.subcategory": "Subcategory", "map.subNone": "No subcategory", "map.subAdd": "Add subcategory", "map.subEdit": "Edit subcategory", "map.subName": "Name", "map.subColor": "Color", "map.subDeleteConfirm": "Delete this subcategory? Its markers become uncategorized.",
   "map.backupInvalid": "Invalid backup.", "map.importConfirm": "Replace all saved plans, unlocks and map data with this backup? This cannot be undone.",
   "map.backupTooLarge": "The backup exceeds the 32 MiB limit.",
 });
@@ -683,6 +684,7 @@ Object.assign(RESOURCES.de.translation, {
   "map.opacity": "Deckkraft", "map.doneOpacity": "Deckkraft erledigt", "map.size": "Größe", "map.hideDone": "Erledigte Marker ausblenden",
   "map.showAll": "Alle einblenden", "map.hideAll": "Alle ausblenden", "map.addMarker": "Marker hinzufügen", "map.editMarker": "Marker bearbeiten",
   "map.deleteConfirm": "Diesen Marker löschen?", "map.required": "Titel und Kategorie sind erforderlich.",
+  "map.subcategory": "Unterkategorie", "map.subNone": "Keine Unterkategorie", "map.subAdd": "Unterkategorie hinzufügen", "map.subEdit": "Unterkategorie bearbeiten", "map.subName": "Name", "map.subColor": "Farbe", "map.subDeleteConfirm": "Diese Unterkategorie löschen? Ihre Marker werden unkategorisiert.",
   "map.backupInvalid": "Ungültiges Backup.", "map.importConfirm": "Alle gespeicherten Pläne, Freischaltungen und Kartendaten durch dieses Backup ersetzen? Dies kann nicht rückgängig gemacht werden.",
   "map.backupTooLarge": "Das Backup überschreitet das Limit von 32 MiB.",
 });
@@ -695,6 +697,7 @@ Object.assign(RESOURCES.es.translation, {
   "map.opacity": "Opacidad", "map.doneOpacity": "Opacidad de completados", "map.size": "Tamaño", "map.hideDone": "Ocultar marcadores completados",
   "map.showAll": "Mostrar todos", "map.hideAll": "Ocultar todos", "map.addMarker": "Añadir marcador", "map.editMarker": "Editar marcador",
   "map.deleteConfirm": "¿Eliminar este marcador?", "map.required": "El título y la categoría son obligatorios.",
+  "map.subcategory": "Subcategoría", "map.subNone": "Sin subcategoría", "map.subAdd": "Añadir subcategoría", "map.subEdit": "Editar subcategoría", "map.subName": "Nombre", "map.subColor": "Color", "map.subDeleteConfirm": "¿Eliminar esta subcategoría? Sus marcadores quedarán sin categoría.",
   "map.backupInvalid": "Copia de seguridad no válida.", "map.importConfirm": "¿Sustituir todos los planes, desbloqueos y datos del mapa por esta copia? Esta acción no se puede deshacer.",
   "map.backupTooLarge": "La copia supera el límite de 32 MiB.",
 });
@@ -707,6 +710,7 @@ Object.assign(RESOURCES.fr.translation, {
   "map.opacity": "Opacité", "map.doneOpacity": "Opacité des marqueurs terminés", "map.size": "Taille", "map.hideDone": "Masquer les marqueurs terminés",
   "map.showAll": "Tout afficher", "map.hideAll": "Tout masquer", "map.addMarker": "Ajouter un marqueur", "map.editMarker": "Modifier le marqueur",
   "map.deleteConfirm": "Supprimer ce marqueur ?", "map.required": "Le titre et la catégorie sont obligatoires.",
+  "map.subcategory": "Sous-catégorie", "map.subNone": "Aucune sous-catégorie", "map.subAdd": "Ajouter une sous-catégorie", "map.subEdit": "Modifier la sous-catégorie", "map.subName": "Nom", "map.subColor": "Couleur", "map.subDeleteConfirm": "Supprimer cette sous-catégorie ? Ses marqueurs deviendront sans catégorie.",
   "map.backupInvalid": "Sauvegarde invalide.", "map.importConfirm": "Remplacer tous les plans, déverrouillages et données de carte par cette sauvegarde ? Cette action est irréversible.",
   "map.backupTooLarge": "La sauvegarde dépasse la limite de 32 MiB.",
 });
