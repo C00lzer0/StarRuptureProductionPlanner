@@ -23,6 +23,12 @@ textarea { background:#2a313c; color:var(--text); border:1px solid var(--line); 
 .map-sidebar details { border-bottom:1px solid var(--line); padding:7px 0; }
 .map-sidebar summary { cursor:pointer; font-weight:600; }
 .map-sidebar details > label { display:flex; align-items:center; gap:6px; margin:4px 0; }
+.map-group { border-bottom:1px solid var(--line); padding:7px 0; }
+.map-group-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.map-group-head button { background:none; border:0; padding:2px 0; cursor:pointer; color:inherit; }
+.map-group-head .map-group-fold { padding:2px 6px; }
+.map-group-name { flex:1; text-align:left; font-weight:600; font-size:1em; }
+.map-sidebar .map-group-body > label { display:flex; align-items:center; gap:6px; margin:4px 0; }
 .map-sidebar input[type=range] { width:90px; padding:0; }
 .map-category > span:last-of-type { flex:1; min-width:0; }
 .map-category img, .map-category > span:not(:last-of-type) { width:24px; height:24px; object-fit:contain; flex:none; overflow:hidden; }

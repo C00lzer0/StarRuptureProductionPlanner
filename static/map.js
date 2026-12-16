@@ -10,6 +10,7 @@ const MAP_NAMES = Object.values(MAP_CATEGORIES).flat();
 const MAP_DEFAULTS = { state: "0", grid: true, fixedOpacity: 100, fixedDoneOpacity: 35, personalOpacity: 100, personalDoneOpacity: 35, fixedSize: 32, personalSize: 32, fixedHideDone: false, personalHideDone: false, personalVisible: true, hidden: [], markers: [] };
 let mapImageFiles = [], mapData = structuredClone(MAP_DEFAULTS), leafletMap, tileLayer, tileState, gridLayer, markerLayer, mapSaveQueue = Promise.resolve();
 let gridStep = 0, gridLabels = [];
+const mapOpenGroups = new Set();
 
 function validMap(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return false;
@@ -204,8 +205,26 @@ function renderMap() {
       ${kind === "personal" ? `<label><input type="checkbox" data-map-bool="personalVisible" ${mapData.personalVisible ? "checked" : ""} ${disabled}> ${t("map.visible")}</label>` : ""}
       ${[["Opacity", "opacity"], ["DoneOpacity", "doneOpacity"], ["Size", "size"]].map(([key, label]) => `<label>${t("map." + label)} <input type="range" min="${key === "Size" ? 12 : 0}" max="${key === "Size" ? 80 : 100}" value="${mapData[kind + key]}" data-map-range="${kind + key}" ${disabled}><output>${mapData[kind + key]}</output></label>`).join("")}
       <label><input type="checkbox" data-map-bool="${kind}HideDone" ${mapData[kind + "HideDone"] ? "checked" : ""} ${disabled}> ${t("map.hideDone")}</label></details>`).join("")}
-    ${Object.entries(MAP_CATEGORIES).map(([category, names]) => `<details><summary>${esc(category)}</summary>${names.map((name) => `<label class="map-category"><input type="checkbox" data-map-category="${esc(name)}" ${mapData.hidden.includes(name) ? "" : "checked"} ${disabled}>${iconMarkup(name)}<span>${esc(name)}</span><b data-map-count="${esc(name)}"></b></label>`).join("")}</details>`).join("")}`;
+    ${Object.entries(MAP_CATEGORIES).map(([category, names]) => `<div class="map-group" data-map-group="${esc(category)}"><div class="map-group-head"><button type="button" class="map-group-name" data-map-group-toggle="${esc(category)}">${esc(category)}</button><button type="button" class="map-group-fold" data-map-group-fold="${esc(category)}" aria-expanded="${mapOpenGroups.has(category)}">${mapOpenGroups.has(category) ? "▲" : "▼"}</button></div><div class="map-group-body" ${mapOpenGroups.has(category) ? "" : "hidden"}>${names.map((name) => `<label class="map-category"><input type="checkbox" data-map-category="${esc(name)}" ${mapData.hidden.includes(name) ? "" : "checked"} ${disabled}>${iconMarkup(name)}<span>${esc(name)}</span><b data-map-count="${esc(name)}"></b></label>`).join("")}</div></div>`).join("")}`;
   updateMapCounts();
+  sidebar.querySelectorAll("[data-map-group-fold]").forEach((el) => {
+    el.onclick = () => {
+      const group = el.dataset.mapGroupFold, body = el.closest(".map-group").querySelector(".map-group-body");
+      body.hidden = !body.hidden;
+      el.textContent = body.hidden ? "▼" : "▲";
+      el.setAttribute("aria-expanded", String(!body.hidden));
+      if (body.hidden) mapOpenGroups.delete(group); else mapOpenGroups.add(group);
+    };
+  });
+  sidebar.querySelectorAll("[data-map-group-toggle]").forEach((el) => {
+    el.onclick = () => {
+      const names = MAP_CATEGORIES[el.dataset.mapGroupToggle], show = names.some((n) => mapData.hidden.includes(n));
+      mapData.hidden = mapData.hidden.filter((n) => !names.includes(n));
+      if (!show) mapData.hidden.push(...names);
+      el.closest(".map-group").querySelectorAll("[data-map-category]").forEach((box) => { box.checked = show; });
+      queueMapSave(); drawMap();
+    };
+  });
   $("#map-show-all").onclick = () => { mapData.hidden = []; mapData.personalVisible = true; mapData.fixedHideDone = false; mapData.personalHideDone = false; queueMapSave(); renderMap(); };
   $("#map-hide-all").onclick = () => { mapData.hidden = [...MAP_NAMES]; mapData.personalVisible = false; queueMapSave(); renderMap(); };
   sidebar.querySelectorAll("[data-map-range]").forEach((el) => { el.oninput = () => { mapData[el.dataset.mapRange] = Number(el.value); el.nextElementSibling.value = el.value; drawMap(); }; el.onchange = () => queueMapSave(); });
