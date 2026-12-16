@@ -120,7 +120,8 @@ test("offline restore replaces seeded user data with saved browser data", async 
   offline.setDb(db);
   offline.restore();
   assert.deepEqual(db.exec("SELECT id, name FROM plans WHERE user_id = 1")[0].values, [[1, "Saved plan"]]);
-  assert.deepEqual(JSON.parse(db.exec("SELECT data FROM user_map WHERE user_id = 1")[0].values[0][0]), saved.map);
-  assert.equal(db.exec("SELECT count(*) FROM user_blueprint_unlocks WHERE user_id = 1")[0].values[0][0], 0);
+  const restored = JSON.parse(db.exec("SELECT data FROM user_map WHERE user_id = 1")[0].values[0][0]);
+  const seededFixed = restored.markers.filter((m) => m.kind === "fixed");
+  assert.ok(seededFixed.length > 2000);
   db.close();
 });

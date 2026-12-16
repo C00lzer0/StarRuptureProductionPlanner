@@ -160,6 +160,17 @@ const Offline = (() => {
       data = null;
     }
     if (!data) return;
+    // Ältere Browserstände enthalten noch keine festen Marker: die aus seed.sql übernehmen
+    let seededMap = {};
+    try {
+      seededMap = JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}");
+    } catch {}
+    const isFixed = (m) => m && m.kind === "fixed";
+    if (data.map && typeof data.map === "object" && !Array.isArray(data.map)) {
+      const saved = Array.isArray(data.map.markers) ? data.map.markers : [];
+      const seededFixed = (Array.isArray(seededMap.markers) ? seededMap.markers : []).filter(isFixed);
+      if (seededFixed.length && !saved.some(isFixed)) data.map = { ...data.map, markers: [...seededFixed, ...saved] };
+    }
     tx(() => {
       for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks", "user_map"]) {
         run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);

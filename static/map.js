@@ -141,7 +141,7 @@ function drawMap() {
     if (auth.user) {
       const done = document.createElement("button"); done.textContent = t(m.done ? "map.undo" : "map.done"); done.onclick = () => { m.done = !m.done; queueMapSave(); renderMap(); };
       const edit = document.createElement("button"); edit.textContent = t("common.edit"); edit.onclick = () => editMapMarker(m);
-      const del = document.createElement("button"); del.textContent = t("common.delete"); del.onclick = () => { if (confirm(t("map.deleteConfirm"))) { mapData.markers = mapData.markers.filter((v) => v.id !== m.id); queueMapSave(); renderMap(); } };
+      const del = document.createElement("button"); del.hidden = fixed && STATIC_MODE; del.textContent = t("common.delete"); del.onclick = () => { if (confirm(t("map.deleteConfirm"))) { mapData.markers = mapData.markers.filter((v) => v.id !== m.id); queueMapSave(); renderMap(); } };
       box.append(done, edit, del);
     }
     marker.bindPopup(box);
@@ -151,13 +151,16 @@ function drawMap() {
 function editMapMarker(marker, x, y) {
   const m = marker || { kind: "personal", title: "", description: "", category: MAP_NAMES[0], icon: "", done: false, x: Math.round(x), y: Math.round(y) };
   const options = MAP_NAMES.map((n) => `<option value="${esc(n)}" ${m.category === n ? "selected" : ""}>${esc(n)}</option>`).join("");
+    const personalNames = m.kind === "personal" && m.category && !MAP_NAMES.includes(m.category) ? [m.category, ...MAP_NAMES] : MAP_NAMES;
+    const personalOptions = personalNames.map((n) => `<option value="${esc(n)}" ${m.category === n ? "selected" : ""}>${esc(n)}</option>`).join("");
+    const fixedKind = STATIC_MODE && !(marker && m.kind === "fixed") ? "" : `<option value="fixed" ${m.kind === "fixed" ? "selected" : ""}>${t("map.fixed")}</option>`;
   openDialog(t(marker ? "map.editMarker" : "map.addMarker"), `
-    <label class="field"><span>${t("map.kind")}</span><select name="kind"><option value="personal" ${m.kind === "personal" ? "selected" : ""}>${t("map.personal")}</option><option value="fixed" ${m.kind === "fixed" ? "selected" : ""}>${t("map.fixed")}</option></select></label>
+    <label class="field"><span>${t("map.kind")}</span><select name="kind"><option value="personal" ${m.kind === "personal" ? "selected" : ""}>${t("map.personal")}</option>${fixedKind}</select></label>
     <label class="field"><span>${t("map.markerState")}</span><select name="mapState"><option value="both" ${!m.mapState || m.mapState === "both" ? "selected" : ""}>${t("map.both")}</option><option value="0" ${m.mapState === "0" ? "selected" : ""}>${t("map.radioactive")}</option><option value="1" ${m.mapState === "1" ? "selected" : ""}>${t("map.clean")}</option></select></label>
     <label class="field"><span>${t("map.title")}</span><input name="title" maxlength="200" value="${esc(m.title)}" required></label>
     <label class="field"><span>${t("map.description")}</span><textarea name="description" maxlength="4000">${esc(m.description)}</textarea></label>
     <label class="field" id="map-fixed-category"><span>${t("map.category")}</span><select name="fixedCategory">${options}</select></label>
-    <label class="field" id="map-personal-category"><span>${t("map.category")}</span><input name="personalCategory" maxlength="200" value="${esc(m.kind === "personal" ? m.category : "")}"></label>
+    <label class="field" id="map-personal-category"><span>${t("map.category")}</span><select name="personalCategory">${personalOptions}</select></label>
     <label class="field" id="map-personal-icon"><span>${t("map.icon")}</span><input name="icon" maxlength="200" value="${esc(m.icon)}"></label>
     <div class="row"><label>X <input name="x" type="number" min="0" max="7168" step="any" value="${m.x}" required></label><label>Y <input name="y" type="number" min="0" max="7168" step="any" value="${m.y}" required></label></div>
     <label><input name="done" type="checkbox" ${m.done ? "checked" : ""}> ${t("map.done")}</label>`, async (form) => {
