@@ -1,4 +1,5 @@
 mod auth;
+mod userdata;
 
 use auth::{Admin, AuthConfig, AuthUser, MaybeUser};
 use axum::{
@@ -828,8 +829,8 @@ async fn manual_plans_delete(
 
 
 async fn images_list() -> Json<std::collections::HashMap<&'static str, Vec<String>>> {
-    let (items, buildings) = tokio::join!(list_image_files("items"), list_image_files("buildings"));
-    Json([("items", items), ("buildings", buildings)].into())
+    let (items, buildings, map) = tokio::join!(list_image_files("items"), list_image_files("buildings"), list_image_files("map/icons"));
+    Json([("items", items), ("buildings", buildings), ("map", map)].into())
 }
 
 async fn list_image_files(sub: &str) -> Vec<String> {
@@ -957,6 +958,10 @@ const SCHEMA: &[&str] = &[
         blueprint_id INTEGER NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
         unlocked INTEGER NOT NULL,
         PRIMARY KEY (user_id, blueprint_id)
+    )",
+    "CREATE TABLE IF NOT EXISTS user_map (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        data TEXT NOT NULL
     )",
     "CREATE TABLE IF NOT EXISTS plans (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1168,6 +1173,8 @@ async fn main() {
         .route("/unlocks/blueprints", put(blueprints_unlock_tiers))
         .route("/unlocks/blueprints/{id}", put(blueprint_unlock))
         .route("/images", get(images_list))
+        .route("/map", get(userdata::map_get).put(userdata::map_put))
+        .route("/backup", get(userdata::backup_get).put(userdata::backup_put))
         .route("/plans", get(plans_list).post(plans_create))
         .route("/plans/{id}", put(plans_update).delete(plans_delete))
         .route(
@@ -1183,6 +1190,7 @@ async fn main() {
         .route("/auth/login", get(auth::login))
         .route("/auth/callback", get(auth::callback))
         .nest("/api", api)
+        .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))
         .nest_service("/images", ServeDir::new(IMAGE_DIR))
         .fallback_service(ServeDir::new(concat!(
             env!("CARGO_MANIFEST_DIR"),

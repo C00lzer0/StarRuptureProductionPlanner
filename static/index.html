@@ -5,6 +5,7 @@
 <title>Production Planner</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="icon" href="favicon.ico">
 </head>
 <body>
@@ -17,6 +18,7 @@
     <button data-tab="flow"></button>
     <button data-tab="planner" class="active"></button>
     <button data-tab="manual"></button>
+    <button data-tab="map"></button>
   </nav>
   <select id="lang" class="lang" data-i18n-title="lang.label"></select>
   <div id="auth" class="auth"></div>
@@ -53,6 +55,7 @@
   <section id="tab-buildings" hidden></section>
   <section id="tab-items" hidden></section>
   <section id="tab-flow" hidden></section>
+  <section id="tab-map" hidden></section>
   <section id="tab-manual" hidden>
     <aside id="m-picker" class="building-picker">
       <h2><span data-i18n="manual.buildingPicker"></span><span id="m-building-selected" class="muted"></span></h2>
@@ -94,5 +97,7 @@
 <script src="offline-api.js"></script>
 <script src="app.js"></script>
 <script src="manual.js"></script>
+<script src="vendor/leaflet.js"></script>
+<script src="map.js"></script>
 </body>
 </html>

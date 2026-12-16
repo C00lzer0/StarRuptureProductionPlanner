@@ -71,6 +71,7 @@ async function loadAll() {
   for (const kind of ["items", "buildings"]) {
     imageIndex[kind] = new Map((imageFiles[kind] ?? []).map((f) => [f.replace(/\.[^.]+$/, "").toLowerCase(), f]));
   }
+  mapImageFiles = imageFiles.map ?? [];
   renderAll();
 }
 
@@ -846,6 +847,7 @@ function renderAll() {
   renderNamed("items");
   renderFlow();
   renderManual();
+  renderMap();
   applyAuthUi();
 }
 
@@ -875,6 +877,7 @@ document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + b.dataset.tab));
   if (!pv.fitted) pFit();
   pFitTitles();
+  if (b.dataset.tab === "map") openMap();
 }));
 document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".seg button").forEach((x) => x.classList.toggle("active", x === b));
@@ -927,7 +930,8 @@ async function init() {
     auth.user = me.user;
   } catch { /* treat as signed out */ }
   mpSwitchUser(auth.user?.login ?? "");
+  await loadMapData();
   await loadAll();
 }
 
-init().catch(() => {});
+init().catch((e) => toast(String(e?.message ?? e)));

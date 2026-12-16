@@ -17,6 +17,27 @@ nav { display:flex; gap:6px; }
 a.btn { background:#2a313c; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:6px 10px; text-decoration:none; }
 a.btn:hover { border-color:var(--accent); }
 button:disabled, select:disabled, input:disabled { opacity:.5; cursor:not-allowed; }
+textarea { background:#2a313c; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:6px 10px; font:inherit; }
+#tab-map:not([hidden]) { display:flex; gap:12px; height:calc(100vh - 84px); min-height:400px; }
+.map-sidebar { flex:0 0 300px; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px; }
+.map-sidebar details { border-bottom:1px solid var(--line); padding:7px 0; }
+.map-sidebar summary { cursor:pointer; font-weight:600; }
+.map-sidebar details > label { display:flex; align-items:center; gap:6px; margin:4px 0; }
+.map-sidebar input[type=range] { width:90px; padding:0; }
+.map-category > span:last-of-type { flex:1; min-width:0; }
+.map-category img, .map-category > span:not(:last-of-type) { width:24px; height:24px; object-fit:contain; flex:none; overflow:hidden; }
+.map-main { flex:1; min-width:0; display:flex; flex-direction:column; }
+#map-canvas { flex:1; min-height:0; background:#1e232b; z-index:0; }
+.map-grid-label { color:white; text-align:center; font-size:10px; white-space:nowrap; pointer-events:none; }
+.map-grid-label span { display:block; height:16px; line-height:16px; background:#14171ccc; border-radius:3px; }
+.map-grid-top-outside .map-grid-column span { transform:translateY(-100%); }
+.map-grid-left-outside .map-grid-row span { transform:translateX(-100%); }
+.map-marker { display:flex; align-items:center; justify-content:center; border-radius:50%; background:#1e232bd9; border:1px solid white; color:white; font-size:11px; overflow:hidden; text-align:center; }
+.map-marker img { width:100%; height:100%; object-fit:contain; }
+.leaflet-popup-content { color:#222; }
+.leaflet-popup-content button { margin:2px; }
+.field[hidden] { display:none; }
+@media (max-width:800px) { #tab-map:not([hidden]) { flex-direction:column; height:auto; } .map-sidebar { flex:auto; max-height:250px; } #map-canvas { min-height:60vh; } }
 .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
 .toolbar label { display:flex; gap:6px; align-items:center; color:var(--muted); }
 .toolbar.sticky { position:sticky; top:52px; z-index:4; margin:-16px -16px 10px; padding:10px 16px; background:var(--bg); border-bottom:1px solid var(--line); }

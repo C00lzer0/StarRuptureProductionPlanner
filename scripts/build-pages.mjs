@@ -21,5 +21,7 @@ for (const kind of ["items", "buildings"]) {
   const files = await readdir(join(root, "images", kind)).catch(() => []);
   index[kind] = files.filter((f) => IMAGE_EXT.test(f)).sort();
 }
+index.map = (await readdir(join(root, "images", "map", "icons")).catch(() => []))
+  .filter((f) => /\.(png|webp)$/i.test(f)).sort();
 await writeFile(join(dist, "images", "index.json"), JSON.stringify(index));
 console.log(`dist/ erstellt (${index.items.length} Item-, ${index.buildings.length} Gebäudebilder)`);

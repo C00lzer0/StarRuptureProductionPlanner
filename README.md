@@ -15,9 +15,11 @@
 - **Planer**: Beliebig viele Zielitems hinzufügen; die Menge jedes Ziels lässt sich per Klick auf die Node anpassen oder auf den Standardwert des gewählten Blueprints zurücksetzen. Produktionsbaum als Graph oder als Zusammenfassung anzeigen. Pro Node kann ein alternativer Blueprint gewählt werden.
 - **Materialfluss**: Matrix aller Blueprints (Zeilen = produziertes Item, Spalten = benötigte Inputs, nach Produktionsstufe sortiert). Zeigt, von welcher bis zu welcher Stufe ein Input-Item benötigt wird, um Überlastungen des Transportnetzwerks zu erkennen.
 - **Pläne speichern**: Pläne benennen, speichern, laden und löschen.
+- **Karte**: Leaflet-Karte mit beiden Spielzuständen, zuschaltbarem 28×28-Raster (A–AB / 1–28) und benutzerbezogenen fixen und persönlichen Markern. Die Randbeschriftung bleibt beim Verschieben sichtbar; beim Herauszoomen fasst das Raster 2, 3 bzw. 4 Zellen zusammen. Ein Klick auf die Karte erstellt einen Marker; vorhandene Marker lassen sich bearbeiten, erledigen und löschen. Marker können einem oder beiden Kartenzuständen zugeordnet werden; ältere Marker gelten für beide. Der Snapshot enthält die gespeicherten Marker des lokalen Benutzers. Icons werden anhand des Unterkategorienamens unter `images/map/icons/` als PNG oder WebP gefunden. Kacheln liegen unter `images/map/tiles/0/` und `images/map/tiles/1/`.
+- **Backup**: Auf der Kartenseite lassen sich gespeicherte Pläne, Freischaltungen, Kartendaten, Sprache und der lokale manuelle Entwurf als JSON exportieren und nach Bestätigung ersetzen (maximal 32 MiB). Gemeinsame Stammdaten sind nicht Bestandteil des Backups. Ein Speichern-unter-Dialog wird verwendet, sofern der Browser ihn unterstützt; andernfalls erfolgt ein Download.
 - **Blueprints, Gebäude, Items**: Verwaltung (anlegen, bearbeiten, löschen) inklusive Icons, Tier, Energie (negativ = Verbrauch, positiv = Erzeugung), Temperatur, Baufläche, Kategorie und Freischalt-Status. Transportgebäude haben zusätzlich einen optionalen Durchsatz (Items/min, z. B. 120/240/480 bei den Rails) und Anschlüsse je Seite, die im manuellen Planer angezeigt werden. Beim Entsperren eines Gebäudes wird nachgefragt, ob auch dessen Blueprints entsperrt werden sollen; Blueprints lassen sich zusätzlich per Tier bzw. Tier-Bereich gesammelt sperren/entsperren.
 - **Mehrsprachig**: Oberfläche auf Deutsch, Englisch, Spanisch und Französisch (i18next); die Sprache wird im Browser gespeichert.
-- **Lokale Datenhaltung**: SQLite-Datenbank, die beim ersten Start automatisch angelegt, mit den Basisdaten aus `seed.sql` gefüllt und bei Bedarf migriert wird.
+- **Lokale Datenhaltung**: SQLite-Datenbank, die beim ersten Start automatisch angelegt, mit dem Datenbank-Snapshot aus `seed.sql` gefüllt und bei Bedarf migriert wird. Der Snapshot enthält auch lokale Pläne, Freischaltungen und Kartendaten.
 
 ### Technik
 
@@ -68,7 +70,7 @@ src/main.rs         Backend (REST-API unter /api, Schema, Migrationen)
 src/auth.rs         GitHub-Login, Sessions, Zugriffsrechte
 static/             Frontend (index.html, app.js, offline-api.js, locales.js, style.css)
 images/             Item- und Gebäude-Icons
-seed.sql            Basisdaten (Items, Gebäude, Blueprints) für neue Datenbanken
+seed.sql            Datenbank-Snapshot für neue Datenbanken
 productionplanner.db  SQLite-Datenbank
 scripts/build-pages.mjs  Baut die statische Variante für GitHub Pages (dist/)
 ```
@@ -76,6 +78,8 @@ scripts/build-pages.mjs  Baut die statische Variante für GitHub Pages (dist/)
 ### GitHub Pages (ohne Backend)
 
 Die App läuft zusätzlich als rein statische Seite: Beim Start lädt der Browser `seed.sql` in eine SQLite-Datenbank im Arbeitsspeicher ([sql.js](https://github.com/sql-js/sql.js), `static/offline-api.js` ersetzt die REST-API). Pläne, manuelle Pläne und Freischaltungen werden lokal im Browser (`localStorage`) gespeichert – Cookies wären mit ca. 4 KB zu klein. Die Daten gelten pro Browser und gehen beim Löschen der Websitedaten verloren. Stammdaten (Items, Gebäude, Blueprints) sind dort schreibgeschützt; Login und Adminfunktionen entfallen.
+
+Bereits im Browser gespeicherte Benutzerdaten ersetzen die entsprechenden Daten aus dem Snapshot. `seed.sql` enthält lokale Benutzerdaten und wird bei GitHub Pages öffentlich bereitgestellt; vor einer Veröffentlichung den Inhalt prüfen.
 
 Einrichtung: In den Repository-Einstellungen unter *Pages* als Quelle „GitHub Actions“ wählen. Der Workflow `.github/workflows/pages.yml` veröffentlicht bei jedem Push auf `master`/`main`. Lokal testen: `node scripts/build-pages.mjs` und `dist/` mit einem beliebigen statischen Webserver ausliefern.
 
@@ -92,9 +96,11 @@ Einrichtung: In den Repository-Einstellungen unter *Pages* als Quelle „GitHub 
 - **Planner**: add any number of target items; click a node to change a target's amount or reset it to the default of the selected blueprint. View the production tree as a graph or a summary. An alternative blueprint can be selected per node.
 - **Material flow**: matrix of all blueprints (rows = produced item, columns = required inputs, sorted by production stage) showing from which stage to which stage an input item is needed, to spot transport network overload.
 - **Saved plans**: name, save, load and delete plans.
+- **Map**: Leaflet map with both game states, an optional 28×28 grid (A–AB / 1–28), and per-user fixed and personal markers. Edge labels remain visible while panning; zooming out groups the grid into 2, 3 or 4 cells. Click the map to add a marker; existing markers can be edited, completed and deleted. Markers can be assigned to either or both map states; older markers appear on both. The snapshot includes the local user's saved markers. Subcategory icons are loaded from `images/map/icons/` by name as PNG or WebP. Tiles are stored under `images/map/tiles/0/` and `images/map/tiles/1/`.
+- **Backup**: Export saved plans, unlocks, map data, language and the local manual draft as JSON from the map page, and replace them after confirmation on import (32 MiB maximum). Shared master data is not included. Browsers supporting a Save As dialog will offer it; others download the file.
 - **Blueprints, buildings, items**: manage (create, edit, delete) including icons, tier, power (negative = consumption, positive = generation), temperature, build area, category and unlock status. Transport buildings additionally have an optional throughput (items/min, e.g. 120/240/480 for the rails) and connections per side, which are shown in the manual planner. Unlocking a building asks whether its blueprints should be unlocked as well; blueprints can also be locked/unlocked in bulk by tier or tier range.
 - **Multilingual**: UI in German, English, Spanish and French (i18next); the language is stored in the browser.
-- **Local data storage**: SQLite database, created automatically on first start, filled with the base data from `seed.sql` and migrated when necessary.
+- **Local data storage**: SQLite database, created automatically on first start, filled with the database snapshot from `seed.sql` and migrated when necessary. The snapshot also contains local plans, unlocks and map data.
 
 ### Tech stack
 
@@ -145,7 +151,7 @@ src/main.rs         Backend (REST API under /api, schema, migrations)
 src/auth.rs         GitHub login, sessions, access rights
 static/             Frontend (index.html, app.js, offline-api.js, locales.js, style.css)
 images/             Item and building icons
-seed.sql            Base data (items, buildings, blueprints) for new databases
+seed.sql            Database snapshot for new databases
 productionplanner.db  SQLite database
 scripts/build-pages.mjs  Builds the static GitHub Pages version (dist/)
 ```
@@ -153,5 +159,7 @@ scripts/build-pages.mjs  Builds the static GitHub Pages version (dist/)
 ### GitHub Pages (no backend)
 
 The app also runs as a purely static site: on startup the browser loads `seed.sql` into an in-memory SQLite database ([sql.js](https://github.com/sql-js/sql.js); `static/offline-api.js` replaces the REST API). Plans, manual plans and unlock states are stored locally in the browser (`localStorage`) – cookies are limited to about 4 KB, which is too small. Data is per browser and is lost when site data is cleared. Master data (items, buildings, blueprints) is read-only there; login and admin features are not available.
+
+Previously saved browser data replaces the corresponding snapshot data. `seed.sql` contains local user data and is publicly served on GitHub Pages; review it before publishing.
 
 Setup: in the repository settings under *Pages*, select "GitHub Actions" as the source. The workflow `.github/workflows/pages.yml` publishes on every push to `master`/`main`. To test locally, run `node scripts/build-pages.mjs` and serve `dist/` with any static web server.

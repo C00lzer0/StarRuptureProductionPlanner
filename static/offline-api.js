@@ -1,6 +1,6 @@
 "use strict";
 // Statischer Modus (GitHub Pages): Ersetzt das Rust-Backend durch eine SQLite-Datenbank im Browser (sql.js).
-// Die Basisdaten stammen aus seed.sql, Pläne und Freischaltungen werden in localStorage gespeichert.
+// Die Startdaten stammen aus seed.sql, Änderungen werden in localStorage gespeichert.
 // Die Routen und SQL-Abfragen entsprechen src/main.rs; Stammdaten sind hier schreibgeschützt.
 const Offline = (() => {
   const STORAGE_KEY = "pp.userdata.v1";
@@ -45,6 +45,17 @@ const Offline = (() => {
       amount REAL NOT NULL,
       PRIMARY KEY (blueprint_id, item_id)
     );
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      github_id INTEGER NOT NULL UNIQUE,
+      login TEXT NOT NULL
+    );
+    CREATE TABLE sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
     CREATE TABLE user_building_unlocks (
       user_id INTEGER NOT NULL,
       building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
@@ -57,6 +68,7 @@ const Offline = (() => {
       unlocked INTEGER NOT NULL,
       PRIMARY KEY (user_id, blueprint_id)
     );
+    CREATE TABLE user_map (user_id INTEGER PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE plans (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NULL,
@@ -131,6 +143,7 @@ const Offline = (() => {
       manual_plans: all("SELECT id, name, data, updated_at FROM manual_plans"),
       building_unlocks: all("SELECT building_id AS id, unlocked FROM user_building_unlocks WHERE user_id = ?", [USER_ID]),
       blueprint_unlocks: all("SELECT blueprint_id AS id, unlocked FROM user_blueprint_unlocks WHERE user_id = ?", [USER_ID]),
+      map: JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}"),
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -148,6 +161,9 @@ const Offline = (() => {
     }
     if (!data) return;
     tx(() => {
+      for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks", "user_map"]) {
+        run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
+      }
       for (const [key, table] of [["plans", "plans"], ["manual_plans", "manual_plans"]]) {
         for (const p of data[key] ?? []) {
           run(`INSERT INTO ${table} (id, user_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?)`, [p.id, USER_ID, p.name, p.data, p.updated_at]);
@@ -160,6 +176,7 @@ const Offline = (() => {
       for (const u of data.blueprint_unlocks ?? []) {
         run("INSERT INTO user_blueprint_unlocks (user_id, blueprint_id, unlocked) SELECT ?, id, ? FROM blueprints WHERE id = ?", [USER_ID, flag(u.unlocked), u.id]);
       }
+      if (data.map) run("INSERT INTO user_map VALUES (?, ?)", [USER_ID, JSON.stringify(data.map)]);
     });
   }
 
@@ -175,7 +192,7 @@ const Offline = (() => {
       fetch(base + "images/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       loadScript("vendor/sql-wasm.js"),
     ]);
-    imageFiles = { items: images.items ?? [], buildings: images.buildings ?? [] };
+    imageFiles = { items: images.items ?? [], buildings: images.buildings ?? [], map: images.map ?? [] };
     const SQL = await initSqlJs({ locateFile: (f) => "vendor/" + f });
     db = new SQL.Database();
     db.run("PRAGMA foreign_keys = ON");
@@ -327,6 +344,42 @@ const Offline = (() => {
     if (match("GET", "buildings")) return buildingsList();
     if (match("GET", "blueprints")) return blueprintsList();
     if (match("GET", "images")) return imageFiles;
+    if (match("GET", "map")) return JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}");
+    if (match("PUT", "map")) {
+      if (!body || Array.isArray(body) || typeof body !== "object" || JSON.stringify(body).length > 5_000_000) throw new HttpError(400, "Invalid map data");
+      tx(() => { run("INSERT OR REPLACE INTO user_map VALUES (?, ?)", [USER_ID, JSON.stringify(body)]); persist(); });
+      return null;
+    }
+    if (match("GET", "backup")) return {
+      version: 1,
+      plans: all("SELECT id, name, data FROM plans WHERE user_id = ?", [USER_ID]),
+      manual_plans: all("SELECT id, name, data FROM manual_plans WHERE user_id = ?", [USER_ID]),
+      building_unlocks: all("SELECT building_id AS id, unlocked FROM user_building_unlocks WHERE user_id = ?", [USER_ID]).map((u) => ({ ...u, unlocked: !!u.unlocked })),
+      blueprint_unlocks: all("SELECT blueprint_id AS id, unlocked FROM user_blueprint_unlocks WHERE user_id = ?", [USER_ID]).map((u) => ({ ...u, unlocked: !!u.unlocked })),
+      map: JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}"),
+    };
+    if (match("PUT", "backup")) {
+      if (!body || body.version !== 1 || !body.map || Array.isArray(body.map) || typeof body.map !== "object" || JSON.stringify(body.map).length > 5_000_000 ||
+          !["plans", "manual_plans", "building_unlocks", "blueprint_unlocks"].every((key) => Array.isArray(body[key])) ||
+          body.plans.length > MAX_PLANS || body.manual_plans.length > MAX_PLANS) throw new HttpError(400, "Invalid backup");
+      for (const p of [...body.plans, ...body.manual_plans]) {
+        validatePlan(p);
+        try { JSON.parse(p.data); } catch { throw new HttpError(400, "Invalid plan data"); }
+      }
+      for (const u of [...body.building_unlocks, ...body.blueprint_unlocks]) {
+        if (!Number.isSafeInteger(u.id) || typeof u.unlocked !== "boolean") throw new HttpError(400, "Invalid unlock");
+      }
+      tx(() => {
+        for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks", "user_map"]) run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
+        for (const table of ["plans", "manual_plans"]) for (const p of body[table]) run(`INSERT INTO ${table} (user_id, name, data) VALUES (?, ?, ?)`, [USER_ID, p.name, p.data]);
+        for (const [table, column, key] of [["user_building_unlocks", "building_id", "building_unlocks"], ["user_blueprint_unlocks", "blueprint_id", "blueprint_unlocks"]]) {
+          for (const u of body[key]) run(`INSERT INTO ${table} (user_id, ${column}, unlocked) VALUES (?, ?, ?)`, [USER_ID, u.id, flag(u.unlocked)]);
+        }
+        run("INSERT INTO user_map VALUES (?, ?)", [USER_ID, JSON.stringify(body.map)]);
+        persist();
+      });
+      return null;
+    }
     if (head === "plans" || head === "manual-plans") return planRoute(PLAN_TABLES[head], method, id, body);
     if (["items", "buildings", "blueprints"].includes(head) && method !== "GET") throw new HttpError(403, "Master data is read-only in the static version");
     throw new HttpError(404, "Not found");

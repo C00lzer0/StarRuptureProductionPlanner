@@ -661,3 +661,52 @@ const RESOURCES = {
     "seed.buildings": { "smelter": "Fonderie", "constructor": "Constructeur" },
   } },
 };
+
+Object.assign(RESOURCES.en.translation, {
+  "tab.map": "Map", "map.state": "Map state", "map.markerState": "Marker available on", "map.both": "Both maps", "map.radioactive": "With radiation", "map.clean": "Without radiation",
+  "map.grid": "Grid", "map.export": "Export backup", "map.import": "Import backup",
+  "map.hint": "Click the map to add a marker.", "map.fixed": "Fixed markers", "map.personal": "Personal markers",
+  "map.kind": "Marker type", "map.title": "Title", "map.description": "Description", "map.category": "Category",
+  "map.icon": "Icon name or emoji", "map.done": "Done", "map.undo": "Mark not done", "map.visible": "Visible",
+  "map.opacity": "Opacity", "map.doneOpacity": "Done opacity", "map.size": "Size", "map.hideDone": "Hide done markers",
+  "map.showAll": "Show all", "map.hideAll": "Hide all", "map.addMarker": "Add marker", "map.editMarker": "Edit marker",
+  "map.deleteConfirm": "Delete this marker?", "map.required": "Title and category are required.",
+  "map.backupInvalid": "Invalid backup.", "map.importConfirm": "Replace all saved plans, unlocks and map data with this backup? This cannot be undone.",
+  "map.backupTooLarge": "The backup exceeds the 32 MiB limit.",
+});
+Object.assign(RESOURCES.de.translation, {
+  "tab.map": "Karte", "map.state": "Kartenzustand", "map.markerState": "Marker verfügbar auf", "map.both": "Beiden Karten", "map.radioactive": "Mit Radioaktivität", "map.clean": "Ohne Radioaktivität",
+  "map.grid": "Raster", "map.export": "Backup exportieren", "map.import": "Backup importieren",
+  "map.hint": "Zum Hinzufügen eines Markers auf die Karte klicken.", "map.fixed": "Fixe Marker", "map.personal": "Persönliche Marker",
+  "map.kind": "Markerart", "map.title": "Titel", "map.description": "Beschreibung", "map.category": "Kategorie",
+  "map.icon": "Iconname oder Emoji", "map.done": "Erledigt", "map.undo": "Als offen markieren", "map.visible": "Sichtbar",
+  "map.opacity": "Deckkraft", "map.doneOpacity": "Deckkraft erledigt", "map.size": "Größe", "map.hideDone": "Erledigte Marker ausblenden",
+  "map.showAll": "Alle einblenden", "map.hideAll": "Alle ausblenden", "map.addMarker": "Marker hinzufügen", "map.editMarker": "Marker bearbeiten",
+  "map.deleteConfirm": "Diesen Marker löschen?", "map.required": "Titel und Kategorie sind erforderlich.",
+  "map.backupInvalid": "Ungültiges Backup.", "map.importConfirm": "Alle gespeicherten Pläne, Freischaltungen und Kartendaten durch dieses Backup ersetzen? Dies kann nicht rückgängig gemacht werden.",
+  "map.backupTooLarge": "Das Backup überschreitet das Limit von 32 MiB.",
+});
+Object.assign(RESOURCES.es.translation, {
+  "tab.map": "Mapa", "map.state": "Estado del mapa", "map.markerState": "Marcador disponible en", "map.both": "Ambos mapas", "map.radioactive": "Con radiación", "map.clean": "Sin radiación",
+  "map.grid": "Cuadrícula", "map.export": "Exportar copia", "map.import": "Importar copia",
+  "map.hint": "Haz clic en el mapa para añadir un marcador.", "map.fixed": "Marcadores fijos", "map.personal": "Marcadores personales",
+  "map.kind": "Tipo de marcador", "map.title": "Título", "map.description": "Descripción", "map.category": "Categoría",
+  "map.icon": "Nombre del icono o emoji", "map.done": "Completado", "map.undo": "Marcar pendiente", "map.visible": "Visible",
+  "map.opacity": "Opacidad", "map.doneOpacity": "Opacidad de completados", "map.size": "Tamaño", "map.hideDone": "Ocultar marcadores completados",
+  "map.showAll": "Mostrar todos", "map.hideAll": "Ocultar todos", "map.addMarker": "Añadir marcador", "map.editMarker": "Editar marcador",
+  "map.deleteConfirm": "¿Eliminar este marcador?", "map.required": "El título y la categoría son obligatorios.",
+  "map.backupInvalid": "Copia de seguridad no válida.", "map.importConfirm": "¿Sustituir todos los planes, desbloqueos y datos del mapa por esta copia? Esta acción no se puede deshacer.",
+  "map.backupTooLarge": "La copia supera el límite de 32 MiB.",
+});
+Object.assign(RESOURCES.fr.translation, {
+  "tab.map": "Carte", "map.state": "État de la carte", "map.markerState": "Marqueur disponible sur", "map.both": "Les deux cartes", "map.radioactive": "Avec radioactivité", "map.clean": "Sans radioactivité",
+  "map.grid": "Grille", "map.export": "Exporter la sauvegarde", "map.import": "Importer la sauvegarde",
+  "map.hint": "Cliquez sur la carte pour ajouter un marqueur.", "map.fixed": "Marqueurs fixes", "map.personal": "Marqueurs personnels",
+  "map.kind": "Type de marqueur", "map.title": "Titre", "map.description": "Description", "map.category": "Catégorie",
+  "map.icon": "Nom d'icône ou emoji", "map.done": "Terminé", "map.undo": "Marquer comme non terminé", "map.visible": "Visible",
+  "map.opacity": "Opacité", "map.doneOpacity": "Opacité des marqueurs terminés", "map.size": "Taille", "map.hideDone": "Masquer les marqueurs terminés",
+  "map.showAll": "Tout afficher", "map.hideAll": "Tout masquer", "map.addMarker": "Ajouter un marqueur", "map.editMarker": "Modifier le marqueur",
+  "map.deleteConfirm": "Supprimer ce marqueur ?", "map.required": "Le titre et la catégorie sont obligatoires.",
+  "map.backupInvalid": "Sauvegarde invalide.", "map.importConfirm": "Remplacer tous les plans, déverrouillages et données de carte par cette sauvegarde ? Cette action est irréversible.",
+  "map.backupTooLarge": "La sauvegarde dépasse la limite de 32 MiB.",
+});
