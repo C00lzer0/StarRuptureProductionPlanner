@@ -143,7 +143,8 @@ const Offline = (() => {
       manual_plans: all("SELECT id, name, data, updated_at FROM manual_plans"),
       building_unlocks: all("SELECT building_id AS id, unlocked FROM user_building_unlocks WHERE user_id = ?", [USER_ID]),
       blueprint_unlocks: all("SELECT blueprint_id AS id, unlocked FROM user_blueprint_unlocks WHERE user_id = ?", [USER_ID]),
-      map: JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}"),
+      map: readMap(false),
+      settings: readSettings(),
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -160,19 +161,8 @@ const Offline = (() => {
       data = null;
     }
     if (!data) return;
-    // Ältere Browserstände enthalten noch keine festen Marker: die aus seed.sql übernehmen
-    let seededMap = {};
-    try {
-      seededMap = JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}");
-    } catch {}
-    const isFixed = (m) => m && m.kind === "fixed";
-    if (data.map && typeof data.map === "object" && !Array.isArray(data.map)) {
-      const saved = Array.isArray(data.map.markers) ? data.map.markers : [];
-      const seededFixed = (Array.isArray(seededMap.markers) ? seededMap.markers : []).filter(isFixed);
-      if (seededFixed.length && !saved.some(isFixed)) data.map = { ...data.map, markers: [...seededFixed, ...saved] };
-    }
     tx(() => {
-      for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks", "user_map"]) {
+      for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks"]) {
         run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
       }
       for (const [key, table] of [["plans", "plans"], ["manual_plans", "manual_plans"]]) {
@@ -187,7 +177,8 @@ const Offline = (() => {
       for (const u of data.blueprint_unlocks ?? []) {
         run("INSERT INTO user_blueprint_unlocks (user_id, blueprint_id, unlocked) SELECT ?, id, ? FROM blueprints WHERE id = ?", [USER_ID, flag(u.unlocked), u.id]);
       }
-      if (data.map) run("INSERT INTO user_map VALUES (?, ?)", [USER_ID, JSON.stringify(data.map)]);
+      if (data.map) writeMap(data.map, false);
+      if (data.settings) writeSettings(data.settings);
     });
   }
 
@@ -195,12 +186,13 @@ const Offline = (() => {
 
   async function init() {
     const base = new URL(".", document.baseURI).href;
-    const [seed, images] = await Promise.all([
+    const [seed, images, migration] = await Promise.all([
       fetch(base + "seed.sql").then((r) => {
         if (!r.ok) throw new Error("seed.sql: " + r.status);
         return r.text();
       }),
       fetch(base + "images/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetch(base + "map-migration.sql").then((r) => { if (!r.ok) throw new Error("map-migration.sql: " + r.status); return r.text(); }),
       loadScript("vendor/sql-wasm.js"),
     ]);
     imageFiles = { items: images.items ?? [], buildings: images.buildings ?? [], map: images.map ?? [] };
@@ -209,7 +201,52 @@ const Offline = (() => {
     db.run("PRAGMA foreign_keys = ON");
     db.run(SCHEMA);
     tx(() => db.run(seed));
+    tx(() => db.run(migration));
     restore();
+  }
+
+  function readSettings() {
+    return Object.fromEntries(all("SELECT key, value FROM settings WHERE user_id = ? AND key NOT LIKE 'map.%'", [USER_ID]).map((r) => [r.key, JSON.parse(r.value)]));
+  }
+  function writeSettings(settings) {
+    for (const [key, value] of Object.entries(settings)) {
+      if (key.startsWith("map.")) throw new HttpError(400, "Invalid settings");
+      run("INSERT OR REPLACE INTO settings (user_id, key, value) VALUES (?, ?, ?)", [USER_ID, key, JSON.stringify(value)]);
+    }
+  }
+  function readMap(fixed) {
+    const map = Object.fromEntries(all("SELECT substr(key, 5) AS key, value FROM settings WHERE user_id = ? AND key LIKE 'map.%'", [USER_ID]).map((r) => [r.key, JSON.parse(r.value)]));
+    map.personalCategories = all("SELECT data FROM map_personal_categories WHERE user_id = ? ORDER BY id", [USER_ID]).map((r) => JSON.parse(r.data));
+    map.markers = all("SELECT data FROM map_personal_markers WHERE user_id = ? ORDER BY id", [USER_ID]).map((r) => JSON.parse(r.data));
+    const fixedRows = fixed
+      ? all("SELECT f.data, COALESCE(s.done, 0) AS done FROM map_fixed_markers f LEFT JOIN map_fixed_status s ON s.marker_id = f.id AND s.user_id = ? ORDER BY f.id", [USER_ID]).map((r) => ({ ...JSON.parse(r.data), done: !!r.done }))
+      : all("SELECT marker_id AS id, done FROM map_fixed_status WHERE user_id = ? AND done != 0 ORDER BY marker_id", [USER_ID]).map((r) => ({ id: r.id, kind: "fixed", done: !!r.done }));
+    map.markers.push(...fixedRows);
+    return map;
+  }
+  function writeMap(map, writeFixed) {
+    for (const table of ["map_personal_markers", "map_personal_categories", "map_fixed_status"]) run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
+    run("DELETE FROM settings WHERE user_id = ? AND key LIKE 'map.%'", [USER_ID]);
+    for (const [key, value] of Object.entries(map)) {
+      if (key !== "markers" && key !== "personalCategories") run("INSERT INTO settings (user_id, key, value) VALUES (?, ?, ?)", [USER_ID, "map." + key, JSON.stringify(value)]);
+    }
+    for (const [key, table] of [["markers", "map_personal_markers"], ["personalCategories", "map_personal_categories"]]) {
+      if (map[key] !== undefined && !Array.isArray(map[key])) throw new HttpError(400, "Invalid map list");
+      for (const value of map[key] ?? []) {
+        if (!value || typeof value.id !== "string" || !value.id) throw new HttpError(400, "Invalid map id");
+        if (key === "markers" && value.kind === "fixed") {
+          if (typeof value.done !== "boolean") throw new HttpError(400, "Invalid marker status");
+          run("INSERT INTO map_fixed_status VALUES (?, ?, ?)", [USER_ID, value.id, flag(value.done)]);
+          if (writeFixed) {
+            const { done, ...definition } = value;
+            run("INSERT OR REPLACE INTO map_fixed_markers VALUES (?, ?)", [value.id, JSON.stringify(definition)]);
+          }
+        } else {
+          if (key === "markers" && value.kind !== "personal") throw new HttpError(400, "Invalid marker kind");
+          run(`INSERT INTO ${table} VALUES (?, ?, ?)`, [USER_ID, value.id, JSON.stringify(value)]);
+        }
+      }
+    }
   }
 
   // ---------- handlers ----------
@@ -355,19 +392,25 @@ const Offline = (() => {
     if (match("GET", "buildings")) return buildingsList();
     if (match("GET", "blueprints")) return blueprintsList();
     if (match("GET", "images")) return imageFiles;
-    if (match("GET", "map")) return JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}");
+    if (match("GET", "settings")) return readSettings();
+    if (match("PUT", "settings")) {
+      if (!body || Array.isArray(body) || typeof body !== "object" || JSON.stringify(body).length > MAX_PLAN_BYTES) throw new HttpError(400, "Invalid settings");
+      tx(() => { writeSettings(body); persist(); });
+      return null;
+    }
+    if (match("GET", "map")) return readMap(true);
     if (match("PUT", "map")) {
       if (!body || Array.isArray(body) || typeof body !== "object" || JSON.stringify(body).length > 5_000_000) throw new HttpError(400, "Invalid map data");
-      tx(() => { run("INSERT OR REPLACE INTO user_map VALUES (?, ?)", [USER_ID, JSON.stringify(body)]); persist(); });
+      tx(() => { writeMap(body, false); persist(); });
       return null;
     }
     if (match("GET", "backup")) return {
       version: 1,
       plans: all("SELECT id, name, data FROM plans WHERE user_id = ?", [USER_ID]),
       manual_plans: all("SELECT id, name, data FROM manual_plans WHERE user_id = ?", [USER_ID]),
-      building_unlocks: all("SELECT building_id AS id, unlocked FROM user_building_unlocks WHERE user_id = ?", [USER_ID]).map((u) => ({ ...u, unlocked: !!u.unlocked })),
-      blueprint_unlocks: all("SELECT blueprint_id AS id, unlocked FROM user_blueprint_unlocks WHERE user_id = ?", [USER_ID]).map((u) => ({ ...u, unlocked: !!u.unlocked })),
-      map: JSON.parse(scalar("SELECT data FROM user_map WHERE user_id = ?", [USER_ID]) || "{}"),
+      building_unlocks: buildingsList().filter((b) => b.unlocked).map((b) => ({ id: b.id, unlocked: true })),
+      blueprint_unlocks: blueprintsList().filter((b) => b.unlocked).map((b) => ({ id: b.id, unlocked: true })),
+      map: readMap(false),
     };
     if (match("PUT", "backup")) {
       if (!body || body.version !== 1 || !body.map || Array.isArray(body.map) || typeof body.map !== "object" || JSON.stringify(body.map).length > 5_000_000 ||
@@ -381,12 +424,14 @@ const Offline = (() => {
         if (!Number.isSafeInteger(u.id) || typeof u.unlocked !== "boolean") throw new HttpError(400, "Invalid unlock");
       }
       tx(() => {
-        for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks", "user_map"]) run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
+        for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks"]) run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
         for (const table of ["plans", "manual_plans"]) for (const p of body[table]) run(`INSERT INTO ${table} (user_id, name, data) VALUES (?, ?, ?)`, [USER_ID, p.name, p.data]);
         for (const [table, column, key] of [["user_building_unlocks", "building_id", "building_unlocks"], ["user_blueprint_unlocks", "blueprint_id", "blueprint_unlocks"]]) {
-          for (const u of body[key]) run(`INSERT INTO ${table} (user_id, ${column}, unlocked) VALUES (?, ?, ?)`, [USER_ID, u.id, flag(u.unlocked)]);
+          const source = key === "building_unlocks" ? "buildings" : "blueprints";
+          run(`INSERT INTO ${table} (user_id, ${column}, unlocked) SELECT ?, id, 0 FROM ${source}`, [USER_ID]);
+          for (const u of body[key]) run(`INSERT INTO ${table} (user_id, ${column}, unlocked) VALUES (?, ?, ?) ON CONFLICT(user_id, ${column}) DO UPDATE SET unlocked = excluded.unlocked`, [USER_ID, u.id, flag(u.unlocked)]);
         }
-        run("INSERT INTO user_map VALUES (?, ?)", [USER_ID, JSON.stringify(body.map)]);
+        writeMap(body.map, false);
         persist();
       });
       return null;

@@ -994,7 +994,17 @@ async fn main() {
         .connect_with(opts)
         .await
         .expect("SQLite-Datenbank konnte nicht geöffnet werden");
+    let settings_columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('settings')")
+            .fetch_all(&pool)
+            .await
+            .expect("Settings schema check");
     for stmt in SCHEMA {
+        if settings_columns.iter().any(|c| c == "user_id")
+            && stmt.contains("CREATE TABLE IF NOT EXISTS user_map")
+        {
+            continue;
+        }
         sqlx::query(stmt)
             .execute(&pool)
             .await
@@ -1095,6 +1105,15 @@ async fn main() {
         println!("Neue Datenbank mit Basisdaten aus seed.sql befüllt");
     }
 
+    if !settings_columns.iter().any(|c| c == "user_id") {
+        let mut tx = pool.begin().await.expect("Map migration transaction");
+        sqlx::raw_sql(include_str!("../static/map-migration.sql"))
+            .execute(&mut *tx)
+            .await
+            .expect("Map migration");
+        tx.commit().await.expect("Map migration commit");
+    }
+
     // Version 1: Energie ist vorzeichenbehaftet (negativ = Verbrauch, positiv = Erzeugung).
     // Ältere Datenbanken speicherten den Verbrauch als positiven Wert.
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
@@ -1174,7 +1193,14 @@ async fn main() {
         .route("/unlocks/blueprints/{id}", put(blueprint_unlock))
         .route("/images", get(images_list))
         .route("/map", get(userdata::map_get).put(userdata::map_put))
-        .route("/backup", get(userdata::backup_get).put(userdata::backup_put))
+        .route(
+            "/settings",
+            get(userdata::settings_get).put(userdata::settings_put),
+        )
+        .route(
+            "/backup",
+            get(userdata::backup_get).put(userdata::backup_put),
+        )
         .route("/plans", get(plans_list).post(plans_create))
         .route("/plans/{id}", put(plans_update).delete(plans_delete))
         .route(

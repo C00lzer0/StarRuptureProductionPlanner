@@ -713,7 +713,6 @@ function renderFlow() {
   const draw = () => {
     v.unlockedOnly = $("#fl-unlocked").checked;
     v.search = $("#fl-search").value;
-    const q = v.search.trim().toLocaleLowerCase();
     const bps = db.blueprints.filter((b) => !v.unlockedOnly || b.unlocked);
 
     const cell = new Map(); // "out>in" -> Set(amount)
@@ -755,8 +754,7 @@ function renderFlow() {
     const order = (a, b) => (pos.get(a) ?? 0) - (pos.get(b) ?? 0);
     const rows = [...outs].filter((id) => itemById(id)).sort(order);
     const cols = [...ins].filter((id) => itemById(id)).sort(order);
-    const matches = (id) => !q || itemById(id).name.toLocaleLowerCase().includes(q);
-    const shownRows = rows.filter(matches), shownCols = cols.filter(matches);
+    const shownRows = rows, shownCols = cols;
 
     // Ein Input belegt das Transportnetz von seiner ersten bis zur letzten Verwendung (Zeilenindex in `rows`)
     const span = new Map();
@@ -820,8 +818,18 @@ function renderFlow() {
       mark(...pinIdx(), true, "pin");
     };
   };
+  const search = () => {
+    v.search = $("#fl-search").value;
+    const q = v.search.trim().toLocaleLowerCase();
+    if (!q) return;
+    const row = [...host.querySelectorAll("tbody tr")].find((r) => r.querySelector(".fl-row")?.textContent.toLocaleLowerCase().includes(q));
+    if (row) {
+      const wrap = host.querySelector(".flow-wrap"), heading = host.querySelector("thead");
+      wrap.scrollTop += row.getBoundingClientRect().top - wrap.getBoundingClientRect().top - heading.getBoundingClientRect().height;
+    }
+  };
   $("#fl-unlocked").onchange = draw;
-  $("#fl-search").oninput = draw;
+  $("#fl-search").oninput = search;
   draw();
 }
 
@@ -864,6 +872,7 @@ function applyAuthUi() {
     location.reload();
   };
   const anon = !auth.user;
+  $("#backup-export").disabled = $("#backup-import").disabled = anon;
   for (const id of ["p-saved", "p-load", "p-name", "p-save", "p-saveas", "p-del", "m-saved", "m-load", "m-name", "m-save", "m-saveas", "m-delplan"]) {
     const el = $("#" + id);
     el.title = anon ? t("auth.loginHint") : "";
@@ -905,19 +914,18 @@ $("#p-del").onclick = async () => {
 
 const LANG_KEY = "language";
 const langSelect = $("#lang");
+$("#backup-export").onclick = () => exportBackup();
+$("#backup-import").onclick = () => $("#backup-file").click();
+$("#backup-file").onchange = (event) => importBackup(event);
 langSelect.innerHTML = LANGUAGES.map((l) => `<option value="${l.code}">${l.flag} ${l.label}</option>`).join("");
 langSelect.onchange = async () => {
   await i18next.changeLanguage(langSelect.value);
-  try { localStorage.setItem(LANG_KEY, langSelect.value); } catch { /* storage unavailable */ }
+  if (auth.user) await api("PUT", "/settings", { language: langSelect.value });
   renderAll();
 };
 
 async function init() {
   let lang = "en";
-  try {
-    const stored = localStorage.getItem(LANG_KEY);
-    if (LANGUAGES.some((l) => l.code === stored)) lang = stored;
-  } catch { /* fall back to English */ }
   await i18next.init({ lng: lang, fallbackLng: "en", supportedLngs: LANGUAGES.map((l) => l.code), resources: RESOURCES });
   langSelect.value = lang;
   applyStaticTexts();
@@ -929,6 +937,17 @@ async function init() {
     auth.enabled = me.auth_enabled;
     auth.user = me.user;
   } catch { /* treat as signed out */ }
+  if (auth.user) {
+    const settings = await api("GET", "/settings");
+    const legacy = localStorage.getItem(LANG_KEY);
+    if (LANGUAGES.some((l) => l.code === legacy)) {
+      await api("PUT", "/settings", { language: legacy });
+      localStorage.removeItem(LANG_KEY);
+      lang = legacy;
+    } else if (LANGUAGES.some((l) => l.code === settings.language)) lang = settings.language;
+    await i18next.changeLanguage(lang);
+    langSelect.value = lang;
+  }
   mpSwitchUser(auth.user?.login ?? "");
   await loadMapData();
   await loadAll();

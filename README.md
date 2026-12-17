@@ -13,13 +13,15 @@
 ### Funktionen
 
 - **Planer**: Beliebig viele Zielitems hinzufügen; die Menge jedes Ziels lässt sich per Klick auf die Node anpassen oder auf den Standardwert des gewählten Blueprints zurücksetzen. Produktionsbaum als Graph oder als Zusammenfassung anzeigen. Pro Node kann ein alternativer Blueprint gewählt werden.
-- **Materialfluss**: Matrix aller Blueprints (Zeilen = produziertes Item, Spalten = benötigte Inputs, nach Produktionsstufe sortiert). Zeigt, von welcher bis zu welcher Stufe ein Input-Item benötigt wird, um Überlastungen des Transportnetzwerks zu erkennen.
+- **Materialfluss**: Matrix aller Blueprints (Zeilen = produziertes Item, Spalten = benötigte Inputs, nach Produktionsstufe sortiert). Die Suche scrollt zur ersten passenden Ausgabezeile, ohne die Matrix zu filtern.
 - **Pläne speichern**: Pläne benennen, speichern, laden und löschen.
 - **Karte**: Leaflet-Karte mit beiden Spielzuständen, zuschaltbarem 28×28-Raster (A–AB / 1–28) und benutzerbezogenen fixen und persönlichen Markern. Die Randbeschriftung bleibt beim Verschieben sichtbar; beim Herauszoomen fasst das Raster 2, 3 bzw. 4 Zellen zusammen. Ein Klick auf die Karte erstellt einen Marker; vorhandene Marker lassen sich bearbeiten, erledigen und löschen. Marker können einem oder beiden Kartenzuständen zugeordnet werden; ältere Marker gelten für beide. Der Snapshot enthält die gespeicherten Marker des lokalen Benutzers (ca. 2.500 fixe Marker von MetaForge für beide Kartenzustände). Die vier Hauptkategorien (Points of Interest, Foundables, Resources, Blueprints) lassen sich über den Pfeil rechts ein-/ausklappen; ein Klick auf den Kategorienamen blendet alle Unterkategorien ein bzw. aus. Persönliche Marker werden als Rechtecke mit Titel und optionalem Icon links davon dargestellt und haben eine eigene Kategoriegruppe: „+“ im Kopf legt Unterkategorien an, ✎ bearbeitet, ✕ löscht sie (Name, Icon, Farbe; Standard Grau). Marker nutzen die Farbe ihrer Unterkategorie, werden darunter aufgelistet („Keine Unterkategorie“ zuerst) und jede Unterkategorie hat eine Ein-/Ausblend-Checkbox in ihrer Farbe; ein Klick auf den Gruppennamen schaltet alle um. Auf GitHub Pages sind fixe Marker schreibgeschützt (kein Erstellen, Bearbeiten, Löschen; „erledigt“ bleibt möglich), persönliche Marker funktionieren normal. Icons werden anhand des Unterkategorienamens unter `images/map/icons/` als PNG oder WebP gefunden. Kacheln liegen unter `images/map/tiles/0/` und `images/map/tiles/1/`.
-- **Backup**: Auf der Kartenseite lassen sich gespeicherte Pläne, Freischaltungen, Kartendaten, Sprache und der lokale manuelle Entwurf als JSON exportieren und nach Bestätigung ersetzen (maximal 32 MiB). Gemeinsame Stammdaten sind nicht Bestandteil des Backups. Ein Speichern-unter-Dialog wird verwendet, sofern der Browser ihn unterstützt; andernfalls erfolgt ein Download.
+- **Backup**: Über das Hauptmenü lassen sich gespeicherte Pläne, freigeschaltete Gebäude und Blueprints sowie persönliche Kartendaten und Marker-Einstellungen als JSON exportieren und nach Bestätigung importieren (maximal 32 MiB). Nicht aufgeführte Gebäude und Blueprints sind nach dem Import gesperrt. Fixe Markerdefinitionen, Sprache und lokaler manueller Entwurf sind nicht enthalten; ältere Backups können importiert werden, ohne fixe Marker zu überschreiben.
 - **Blueprints, Gebäude, Items**: Verwaltung (anlegen, bearbeiten, löschen) inklusive Icons, Tier, Energie (negativ = Verbrauch, positiv = Erzeugung), Temperatur, Baufläche, Kategorie und Freischalt-Status. Transportgebäude haben zusätzlich einen optionalen Durchsatz (Items/min, z. B. 120/240/480 bei den Rails) und Anschlüsse je Seite, die im manuellen Planer angezeigt werden. Beim Entsperren eines Gebäudes wird nachgefragt, ob auch dessen Blueprints entsperrt werden sollen; Blueprints lassen sich zusätzlich per Tier bzw. Tier-Bereich gesammelt sperren/entsperren.
-- **Mehrsprachig**: Oberfläche auf Deutsch, Englisch, Spanisch und Französisch (i18next); die Sprache wird im Browser gespeichert.
+- **Mehrsprachig**: Oberfläche auf Deutsch, Englisch, Spanisch und Französisch (i18next); die Sprache wird pro Benutzer in den Einstellungen gespeichert.
 - **Lokale Datenhaltung**: SQLite-Datenbank, die beim ersten Start automatisch angelegt, mit dem Datenbank-Snapshot aus `seed.sql` gefüllt und bei Bedarf migriert wird. Der Snapshot enthält auch lokale Pläne, Freischaltungen und Kartendaten.
+
+Fixe Markerdefinitionen sind gemeinsam; persönliche Marker, Kategorien, Erledigt-Status und Einstellungen gehören dem jeweiligen Benutzer. Bei der Migration abweichender Definitionen desselben fixen Markers wird die Definition des Benutzers mit der niedrigsten ID verwendet; andere Versionen bleiben in `map_legacy_fixed_definitions` erhalten. Auf einem Server dürfen nur Administratoren fixe Definitionen bearbeiten.
 
 ### Technik
 
@@ -61,7 +63,7 @@ Für den öffentlichen Betrieb eine [GitHub-OAuth-App](https://github.com/settin
 - **Ohne Anmeldung:** Planer und manueller Planer lassen sich nutzen, Speichern ist deaktiviert.
 - **Sessions:** zufälliges Token im `HttpOnly`/`SameSite=Lax`-Cookie, in der Datenbank nur als SHA-256-Hash, 30 Tage gültig. Schreibende Anfragen mit fremdem `Origin` werden abgelehnt.
 - **Bestandsdaten:** Pläne aus der Einzelnutzer-Zeit gehören im lokalen Modus dem Benutzer `local`, im Mehrbenutzerbetrieb dem ersten Admin, der sich anmeldet.
-- Die Sprache wird pro Browser gespeichert, nicht mehr in der Datenbank.
+- Die Sprache und Karteneinstellungen werden pro Benutzer in der Datenbank gespeichert.
 
 Hier könnt Ihr die Website testen: https://c00lzer0.github.io/StarRuptureProductionPlanner/
 
@@ -96,13 +98,15 @@ Einrichtung: In den Repository-Einstellungen unter *Pages* als Quelle „GitHub 
 ### Features
 
 - **Planner**: add any number of target items; click a node to change a target's amount or reset it to the default of the selected blueprint. View the production tree as a graph or a summary. An alternative blueprint can be selected per node.
-- **Material flow**: matrix of all blueprints (rows = produced item, columns = required inputs, sorted by production stage) showing from which stage to which stage an input item is needed, to spot transport network overload.
+- **Material flow**: matrix of all blueprints (rows = produced item, columns = required inputs, sorted by production stage). Search scrolls to the first matching output row without filtering the matrix.
 - **Saved plans**: name, save, load and delete plans.
 - **Map**: Leaflet map with both game states, an optional 28×28 grid (A–AB / 1–28), and per-user fixed and personal markers. Edge labels remain visible while panning; zooming out groups the grid into 2, 3 or 4 cells. Click the map to add a marker; existing markers can be edited, completed and deleted. Markers can be assigned to either or both map states; older markers appear on both. The snapshot includes the local user's saved markers (about 2,500 fixed markers captured from MetaForge for both map states). The four main categories (Points of Interest, Foundables, Resources, Blueprints) fold/unfold with the arrow on the right; clicking the category name shows or hides all its subcategories. Personal markers are drawn as rectangles showing their title, with an optional icon to the left, and have their own category group: use "+" in its header to create, ✎ to edit and ✕ to delete personal subcategories (name, icon, colour; default gray). Markers use their subcategory's colour, are listed under it ("No subcategory" first) and each subcategory has a show/hide checkbox in its colour; clicking the group name toggles all of them. On GitHub Pages fixed markers are read-only (no create, edit or delete; "done" can still be toggled) while personal markers work as usual. Subcategory icons are loaded from `images/map/icons/` by name as PNG or WebP. Tiles are stored under `images/map/tiles/0/` and `images/map/tiles/1/`.
-- **Backup**: Export saved plans, unlocks, map data, language and the local manual draft as JSON from the map page, and replace them after confirmation on import (32 MiB maximum). Shared master data is not included. Browsers supporting a Save As dialog will offer it; others download the file.
+- **Backup**: Export saved plans, unlocked buildings and blueprints, personal map data and marker settings as JSON from the main menu, and import them after confirmation (32 MiB maximum). Buildings and blueprints not listed in the backup are locked on import. Fixed marker definitions, language and the local manual draft are excluded; older backups can be imported without overwriting fixed markers.
 - **Blueprints, buildings, items**: manage (create, edit, delete) including icons, tier, power (negative = consumption, positive = generation), temperature, build area, category and unlock status. Transport buildings additionally have an optional throughput (items/min, e.g. 120/240/480 for the rails) and connections per side, which are shown in the manual planner. Unlocking a building asks whether its blueprints should be unlocked as well; blueprints can also be locked/unlocked in bulk by tier or tier range.
-- **Multilingual**: UI in German, English, Spanish and French (i18next); the language is stored in the browser.
+- **Multilingual**: UI in German, English, Spanish and French (i18next); language is stored in per-user settings.
 - **Local data storage**: SQLite database, created automatically on first start, filled with the database snapshot from `seed.sql` and migrated when necessary. The snapshot also contains local plans, unlocks and map data.
+
+Fixed marker definitions are shared; personal markers, categories, completion status and settings belong to each user. When migrating conflicting definitions of the same fixed marker, the lowest user ID's definition is used; other versions remain in `map_legacy_fixed_definitions`. On a server, only administrators can edit fixed definitions.
 
 ### Tech stack
 
@@ -144,7 +148,7 @@ For public hosting, create a [GitHub OAuth app](https://github.com/settings/deve
 - **Signed out:** the planner and manual planner can be used, saving is disabled.
 - **Sessions:** random token in an `HttpOnly`/`SameSite=Lax` cookie, stored in the database only as a SHA-256 hash, valid for 30 days. Write requests with a foreign `Origin` are rejected.
 - **Existing data:** plans from the single-user era belong to the user `local` in local mode, or to the first admin who signs in in multi-user mode.
-- The language is stored per browser, no longer in the database.
+- Language and map settings are stored per user in the database.
 
 ### Project structure
 

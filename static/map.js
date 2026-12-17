@@ -36,8 +36,9 @@ function markerOnMap(marker, state) { return marker.mapState === undefined || ma
 async function loadMapData() {
   if (!auth.user) { mapData = structuredClone(MAP_DEFAULTS); return; }
   const data = await api("GET", "/map");
-  if (!validMap(data)) throw new Error("Invalid saved map data");
-  mapData = Object.keys(data).length ? { ...structuredClone(MAP_DEFAULTS), ...data } : structuredClone(MAP_DEFAULTS);
+  const merged = { ...structuredClone(MAP_DEFAULTS), ...data };
+  if (!validMap(merged)) throw new Error("Invalid saved map data");
+  mapData = merged;
 }
 function saveMap() {
   if (!auth.user) return Promise.resolve();
@@ -160,8 +161,8 @@ function drawMap() {
     const desc = document.createElement("p"); desc.textContent = m.description; box.append(desc);
     if (auth.user) {
       const done = document.createElement("button"); done.textContent = t(m.done ? "map.undo" : "map.done"); done.onclick = () => { m.done = !m.done; queueMapSave(); renderMap(); };
-      const edit = document.createElement("button"); edit.textContent = t("common.edit"); edit.onclick = () => editMapMarker(m); edit.hidden = fixed && STATIC_MODE;
-      const del = document.createElement("button"); del.hidden = fixed && STATIC_MODE; del.textContent = t("common.delete"); del.onclick = () => { if (confirm(t("map.deleteConfirm"))) { mapData.markers = mapData.markers.filter((v) => v.id !== m.id); queueMapSave(); renderMap(); } };
+      const edit = document.createElement("button"); edit.textContent = t("common.edit"); edit.onclick = () => editMapMarker(m); edit.hidden = fixed && (STATIC_MODE || !isAdmin());
+      const del = document.createElement("button"); del.hidden = fixed && (STATIC_MODE || !isAdmin()); del.textContent = t("common.delete"); del.onclick = () => { if (confirm(t("map.deleteConfirm"))) { mapData.markers = mapData.markers.filter((v) => v.id !== m.id); queueMapSave(); renderMap(); } };
       box.append(done, edit, del);
     }
     marker.bindPopup(box);
@@ -172,7 +173,7 @@ function editMapMarker(marker, x, y) {
   const m = marker || { kind: "personal", title: "", description: "", category: MAP_NAMES[0], icon: "", done: false, x: Math.round(x), y: Math.round(y) };
   const options = MAP_NAMES.map((n) => `<option value="${esc(n)}" ${m.category === n ? "selected" : ""}>${esc(n)}</option>`).join("");
     const personalOptions = `<option value="">${t("map.subNone")}</option>` + mapData.personalCategories.map((c) => `<option value="${esc(c.id)}" ${m.kind === "personal" && m.category === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
-    const fixedKind = STATIC_MODE ? "" : `<option value="fixed" ${m.kind === "fixed" ? "selected" : ""}>${t("map.fixed")}</option>`;
+    const fixedKind = STATIC_MODE || !isAdmin() ? "" : `<option value="fixed" ${m.kind === "fixed" ? "selected" : ""}>${t("map.fixed")}</option>`;
   openDialog(t(marker ? "map.editMarker" : "map.addMarker"), `
     <label class="field"><span>${t("map.kind")}</span><select name="kind"><option value="personal" ${m.kind === "personal" ? "selected" : ""}>${t("map.personal")}</option>${fixedKind}</select></label>
     <label class="field"><span>${t("map.markerState")}</span><select name="mapState"><option value="both" ${!m.mapState || m.mapState === "both" ? "selected" : ""}>${t("map.both")}</option><option value="0" ${m.mapState === "0" ? "selected" : ""}>${t("map.radioactive")}</option><option value="1" ${m.mapState === "1" ? "selected" : ""}>${t("map.clean")}</option></select></label>
@@ -235,15 +236,10 @@ function renderMap() {
   const sidebar = $(".map-sidebar", host), toolbar = $(".map-toolbar", host);
   toolbar.innerHTML = `<label>${t("map.state")} <select id="map-state"><option value="0">${t("map.radioactive")}</option><option value="1">${t("map.clean")}</option></select></label>
     <label><input type="checkbox" id="map-grid" ${mapData.grid ? "checked" : ""}> ${t("map.grid")}</label>
-    <button id="map-export" type="button">${t("map.export")}</button><button id="map-import" type="button">${t("map.import")}</button><input id="map-file" type="file" accept=".json,application/json" hidden>
     <span class="info">${t("map.hint")}</span>`;
   $("#map-state").value = mapData.state;
   $("#map-state").onchange = (e) => { mapData.state = e.target.value; queueMapSave(); updateMapCounts(); drawMap(); };
   $("#map-grid").onchange = (e) => { mapData.grid = e.target.checked; queueMapSave(); drawMap(); };
-  $("#map-export").disabled = $("#map-import").disabled = !auth.user;
-  $("#map-export").onclick = exportBackup;
-  $("#map-import").onclick = () => $("#map-file").click();
-  $("#map-file").onchange = importBackup;
   const disabled = "";
   sidebar.innerHTML = `<div class="toolbar"><button id="map-show-all" ${disabled}>${t("map.showAll")}</button><button id="map-hide-all" ${disabled}>${t("map.hideAll")}</button></div>
     ${["fixed", "personal"].map((kind) => `<details><summary>${t("map." + kind)}</summary>
@@ -330,7 +326,7 @@ async function exportBackup() {
     let handle;
     if (window.showSaveFilePicker) handle = await window.showSaveFilePicker({ suggestedName: "production-planner-backup.json", types: [{ description: "JSON", accept: { "application/json": [".json"] } }] });
     await mapSaveQueue;
-    const data = { format: "production-planner", version: 1, userdata: await api("GET", "/backup"), browser: { language: localStorage.getItem(LANG_KEY), manualDraft: JSON.parse(localStorage.getItem(STORE_KEY) || "null") } };
+    const data = { format: "production-planner", version: 2, userdata: await api("GET", "/backup") };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     if (blob.size > 32 * 1024 * 1024) throw new Error(t("map.backupTooLarge"));
     if (handle) {
@@ -346,16 +342,18 @@ async function importBackup(event) {
   try {
     if (file.size > 32 * 1024 * 1024) throw new Error(t("map.backupInvalid"));
     const backup = JSON.parse(await file.text());
-    if (!backup || backup.format !== "production-planner" || backup.version !== 1 || !backup.userdata || !validMap(backup.userdata.map) || !backup.browser ||
-        (backup.browser.language !== null && !LANGUAGES.some((l) => l.code === backup.browser.language)) ||
-        (backup.browser.manualDraft !== null && (typeof backup.browser.manualDraft !== "object" || Array.isArray(backup.browser.manualDraft) || !Array.isArray(backup.browser.manualDraft.nodes) || !Array.isArray(backup.browser.manualDraft.links)))) throw new Error(t("map.backupInvalid"));
+    if (!backup || backup.format !== "production-planner" || ![1, 2].includes(backup.version) || !backup.userdata) throw new Error(t("map.backupInvalid"));
+    const map = backup.userdata.map;
+    if (map && typeof map === "object" && !Array.isArray(map) && Object.keys(map).length === 0) map.markers = [];
+    if (!map || !Array.isArray(map.markers) || !map.markers.every((m) =>
+      m?.kind === "fixed" ? typeof m.id === "string" && typeof m.done === "boolean" : validMap({ ...structuredClone(MAP_DEFAULTS), ...map, markers: [m] }))) throw new Error(t("map.backupInvalid"));
+    const personal = { ...structuredClone(MAP_DEFAULTS), ...map, markers: map.markers.filter((m) => m.kind === "personal") };
+    if (!validMap(personal) || new Set(map.markers.map((m) => m.id)).size !== map.markers.length) throw new Error(t("map.backupInvalid"));
     if (!confirm(t("map.importConfirm"))) return;
     await mapSaveQueue;
     await api("PUT", "/backup", backup.userdata);
-    if (backup.browser.manualDraft) localStorage.setItem(STORE_KEY, JSON.stringify({ ...backup.browser.manualDraft, owner: auth.user.login, planId: null }));
-    else localStorage.removeItem(STORE_KEY);
-    if (backup.browser.language) localStorage.setItem(LANG_KEY, backup.browser.language);
-    else localStorage.removeItem(LANG_KEY);
+    mp.planId = null;
+    mpSave();
     location.reload();
   } catch (e) { toast(String(e.message || e)); }
 }

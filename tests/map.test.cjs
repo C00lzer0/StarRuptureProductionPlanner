@@ -128,12 +128,37 @@ test("offline restore replaces seeded user data with saved browser data", async 
   db.run(offline.SCHEMA);
   db.run(readFileSync(join(__dirname, "..", "seed.sql"), "utf8"));
   assert.ok(db.exec("SELECT data FROM user_map WHERE user_id = 1")[0].values[0][0]);
+  db.run(readFileSync(join(__dirname, "..", "static", "map-migration.sql"), "utf8"));
 
   offline.setDb(db);
   offline.restore();
   assert.deepEqual(db.exec("SELECT id, name FROM plans WHERE user_id = 1")[0].values, [[1, "Saved plan"]]);
-  const restored = JSON.parse(db.exec("SELECT data FROM user_map WHERE user_id = 1")[0].values[0][0]);
-  const seededFixed = restored.markers.filter((m) => m.kind === "fixed");
-  assert.ok(seededFixed.length > 2000);
+  assert.ok(db.exec("SELECT count(*) FROM map_fixed_markers")[0].values[0][0] > 2000);
+  db.close();
+});
+
+test("offline backups preserve fixed definitions and lock omitted unlocks", async () => {
+  const initSqlJs = require("../static/vendor/sql-wasm.js");
+  const SQL = await initSqlJs({ locateFile: (file) => join(__dirname, "..", "static", "vendor", file) });
+  const offlineSource = readFileSync(join(__dirname, "..", "static", "offline-api.js"), "utf8")
+    .replace("return { init, fetchApi };", "return { SCHEMA, route, setDb(value) { db = value; } };");
+  const offline = runInNewContext(`${offlineSource}\nOffline`, { Blob, localStorage: { setItem() {} } });
+  const db = new SQL.Database();
+  db.run("PRAGMA foreign_keys = ON");
+  db.run(offline.SCHEMA);
+  db.run(readFileSync(join(__dirname, "..", "seed.sql"), "utf8"));
+  db.run(readFileSync(join(__dirname, "..", "static", "map-migration.sql"), "utf8"));
+  offline.setDb(db);
+  const original = db.exec("SELECT id, data FROM map_fixed_markers LIMIT 1")[0].values[0];
+  const backup = offline.route("GET", "/backup");
+  assert.ok(backup.map.markers.every((m) => m.kind !== "fixed" || Object.keys(m).sort().join() === "done,id,kind"));
+  backup.map.markers = [{ id: original[0], kind: "fixed", done: true, title: "tampered" }];
+  backup.building_unlocks = [];
+  backup.blueprint_unlocks = [];
+  offline.route("PUT", "/backup", backup);
+  assert.equal(db.exec("SELECT data FROM map_fixed_markers WHERE id = ?", [original[0]])[0].values[0][0], original[1]);
+  assert.equal(db.exec("SELECT count(*) FROM user_building_unlocks WHERE user_id = 1 AND unlocked != 0")[0].values[0][0], 0);
+  assert.equal(db.exec("SELECT count(*) FROM user_blueprint_unlocks WHERE user_id = 1 AND unlocked != 0")[0].values[0][0], 0);
+  assert.equal(db.exec("SELECT done FROM map_fixed_status WHERE user_id = 1 AND marker_id = ?", [original[0]])[0].values[0][0], 1);
   db.close();
 });
