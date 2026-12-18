@@ -1,7 +1,7 @@
 "use strict";
-// Statischer Modus (GitHub Pages): Ersetzt das Rust-Backend durch eine SQLite-Datenbank im Browser (sql.js).
-// Die Startdaten stammen aus seed.sql, Änderungen werden in localStorage gespeichert.
-// Die Routen und SQL-Abfragen entsprechen src/main.rs; Stammdaten sind hier schreibgeschützt.
+// Static mode (GitHub Pages): Replaces the Rust backend with an in-browser SQLite database (sql.js).
+// Initial data is sourced from seed.sql; changes are stored in localStorage.
+// The routes and SQL queries correspond to those in src/main.rs; core data is read-only here.
 const Offline = (() => {
   const STORAGE_KEY = "pp.userdata.v1";
   const USER_ID = 1;
@@ -170,7 +170,7 @@ const Offline = (() => {
           run(`INSERT INTO ${table} (id, user_id, name, data, updated_at) VALUES (?, ?, ?, ?, ?)`, [p.id, USER_ID, p.name, p.data, p.updated_at]);
         }
       }
-      // Einträge zu Gebäuden/Blueprints, die in seed.sql nicht mehr existieren, werden ignoriert
+      // Entries for buildings/blueprints that no longer exist in seed.sql are ignored
       for (const u of data.building_unlocks ?? []) {
         run("INSERT INTO user_building_unlocks (user_id, building_id, unlocked) SELECT ?, id, ? FROM buildings WHERE id = ?", [USER_ID, flag(u.unlocked), u.id]);
       }
@@ -452,7 +452,7 @@ const Offline = (() => {
     throw new HttpError(404, "Not found");
   }
 
-  // Liefert wie fetch() ein Response-Objekt, damit api() in app.js beide Modi gleich behandelt
+  // Returns a Response object, just like fetch(), so that api() in app.js treats both modes the same way
   async function fetchApi(method, path, body) {
     try {
       const out = path.startsWith("/unlocks/") ? unlockRoute(method, path, body) : route(method, path, body);

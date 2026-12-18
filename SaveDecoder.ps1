@@ -1,5 +1,5 @@
 # SaveDecoder.ps1 - Decodes a compressed StarRupture save file into JSON
-# Usage: .\SaveDecoder.ps1 [-InputFile] "savefile.sav" [-OutputFile] "output.json"
+# Usage: .\SaveDecoder.ps1 [-InputFile] "input.sav" [-OutputFile] "output.json"
 # Attention: My 13.9 MByte save file results in a 186 MByte json file!
 
 param(

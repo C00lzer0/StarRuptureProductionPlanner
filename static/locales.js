@@ -1,5 +1,5 @@
 "use strict";
-// Neue Sprache: Eintrag in LANGUAGES ergänzen und unter RESOURCES eine Übersetzung mit denselben Schlüsseln anlegen.
+// New language: Add an entry to LANGUAGES and create a translation under RESOURCES using the same keys.
 const LANGUAGES = [
   { code: "en", flag: "🇬🇧", label: "English", numbers: "en-US" },
   { code: "de", flag: "🇩🇪", label: "Deutsch", numbers: "de-DE" },

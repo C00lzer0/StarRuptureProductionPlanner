@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const t = (k, o) => i18next.t(k, o);
 const fmt = (n) => (Math.round(n * 100) / 100).toLocaleString(LANGUAGES.find((l) => l.code === i18next.language)?.numbers ?? "en-US");
-// Energie: positiv = Erzeugung (grün, mit "+"), negativ = Verbrauch (rot)
+// Energy: positive = generation (green, with "+"), negative = consumption (red)
 const powerHtml = (p) => {
   const v = Math.round((p ?? 0) * 100) / 100;
   return `<span class="${v > 0 ? "power-pos" : v < 0 ? "power-neg" : ""}">${v > 0 ? "+" : ""}${fmt(v)}</span>`;
@@ -13,7 +13,7 @@ const BUILDING_CATEGORIES = ["extraction", "manufacturing", "processing", "trans
 const TRANSPORT_THROUGHPUTS = [120, 240, 480];
 const PORT_SIDES = ["top", "right", "bottom", "left"];
 const PORT_ARROWS = { top: "↑", right: "→", bottom: "↓", left: "←" };
-// Anschlüsse eines Transportgebäudes: Anzahl je Seite (Rotation 0); null, wenn keine definiert sind
+// Ports of a transport building: number per side (rotation 0); null if none are defined
 const parsePorts = (json) => {
   try {
     const o = JSON.parse(json || "null");
@@ -24,7 +24,7 @@ const parsePorts = (json) => {
 
 const db = { items: [], buildings: [], blueprints: [], plans: [], manualPlans: [] };
 const tableHeaderObservers = new WeakMap();
-// Anmeldestatus (aus /api/me); ohne Login-Konfiguration ist der lokale Benutzer ein Admin
+// Authentication status (from /api/me); without login configuration, the local user is an admin
 const auth = { enabled: false, user: null };
 const isAdmin = () => !!auth.user?.is_admin;
 const view = { items: { filter: "", tier: "", sort: "tier-name" }, blueprints: { search: "", status: "", tierFrom: "", tierTo: "" }, flow: { unlockedOnly: true, search: "" } };
@@ -33,7 +33,7 @@ const plan = { id: null, name: "", targets: null, choices: {} };
 const isTarget = (id) => !!plan.targets?.some((tg) => tg.item === id);
 const defaultRate = (id) => chosenBlueprint(id, new Set())?.output_amount;
 
-// Statischer Modus (GitHub Pages): kein Backend, siehe offline-api.js
+// Static mode (GitHub Pages): no backend, see offline-api.js
 const STATIC_MODE = !!window.APP_CONFIG?.staticMode;
 
 async function api(method, path, body) {
@@ -83,7 +83,7 @@ const allBpsFor = (itemId) => db.blueprints.filter((b) => b.output_item_id === i
 
 const imageIndex = { items: new Map(), buildings: new Map() };
 
-// Priorität: explizites Icon (Emoji/URL) > Bilddatei mit dem Namen aus /images/<kind> (items | buildings) > leer
+// Priority: explicit icon (emoji/URL) > image file with the name from /images/<kind> (items | buildings) > empty
 function resolveIcon(icon, name, kind = "items") {
   if (icon) return icon;
   const file = imageIndex[kind]?.get(String(name ?? "").trim().toLowerCase());
@@ -186,7 +186,7 @@ function pApplyView() {
   }
 }
 
-// Passt den ganzen Graphen in die sichtbare Fläche; ist der Tab gerade verborgen, wird später nachgeholt
+// Fits the entire graph into the visible area; if the tab is currently hidden, it will be done later
 function pFit() {
   const r = $("#p-svg").getBoundingClientRect();
   if (!pv.geo || !r.width || !r.height) { pv.fitted = false; return; }
@@ -253,7 +253,7 @@ function renderGraph(calc) {
   if (!pv.fitted || pv.key !== key) { pv.key = key; pFit(); } else pApplyView();
 }
 
-// Zu lange Titel (Blueprint-Namen) auf die verfügbare Breite stauchen; im versteckten Tab nicht messbar
+// Stretch overly long titles (blueprint names) to fit the available width; not measurable in the hidden tab
 function pFitTitles() {
   $("#p-svg").querySelectorAll(".ntitle:not([textLength])").forEach((el) => {
     if (el.getComputedTextLength() > NW - 56) {
@@ -263,7 +263,7 @@ function pFitTitles() {
   });
 }
 
-// Hebt beim Überfahren einer Node deren Ein- (blau) und Ausgänge (grün) hervor und zeichnet sie über alle anderen Nodes
+// Highlights the input (blue) and output (green) ports of a node when hovered and draws them above all other nodes
 function pHighlight(id) {
   if (pv.hover === id) return;
   pv.hover = id;
@@ -402,7 +402,7 @@ function chooseBlueprint(itemId) {
     renderPlanner();
   });
   const form = $("#dlg-form"), dlg = $("#dlg");
-  // Standardmenge richtet sich nach dem im Dialog aktuell gewählten Blueprint
+  // Default amount is based on the blueprint currently selected in the dialog
   const selectedDefault = () => {
     const v = Number(new FormData(form).get("bp") ?? cur);
     return allBpsFor(itemId).find((b) => b.id === v)?.output_amount;
@@ -641,7 +641,7 @@ function editBlueprint(bp) {
   if (!db.items.length) return toast(t("bp.itemsFirst"));
   const itemOpts = (sel) => itemsByName().map((i) => `<option value="${i.id}" ${i.id === sel ? "selected" : ""}>${esc(i.name)}</option>`).join("");
   const inputRow = (i) => `<div class="row"><select name="in-item">${itemOpts(i?.item_id)}</select><input type="number" name="in-amt" min="0.0001" step="any" required value="${i ? i.amount : 1}"><button type="button" class="danger rm">✕</button></div>`;
-  // Blueprints sind nur für Gebäude dieser Kategorien möglich; ein bereits zugewiesenes Gebäude bleibt beim Bearbeiten erhalten
+  // Blueprints are only possible for buildings of these categories; a building already assigned remains when editing
   const BLUEPRINT_BUILDING_CATEGORIES = ["extraction", "manufacturing", "processing"];
   const bOpts = `<option value="">${t("bp.noBuilding")}</option>` + db.buildings.filter((b) => b.id === bp?.building_id || BLUEPRINT_BUILDING_CATEGORIES.includes(b.category)).map((b) => `<option value="${b.id}" ${b.id === bp?.building_id ? "selected" : ""}>${esc(b.name)}${b.unlocked ? "" : " 🔒"}</option>`).join("");
   openDialog(t(bp ? "named.editTitle" : "named.addTitle", { what: t("kind.blueprint") }),
@@ -692,7 +692,7 @@ function loadPlan() {
   const p = db.plans.find((x) => x.id === Number($("#p-saved").value));
   if (!p) return;
   const d = JSON.parse(p.data);
-  // Ältere Pläne speichern genau ein Ziel (target/rate)
+  // Older plans save exactly one target (target/rate)
   const targets = Array.isArray(d.targets) ? d.targets : d.target ? [{ item: d.target, rate: d.rate }] : [];
   Object.assign(plan, { id: p.id, name: p.name, targets: targets.filter((tg) => tg.item && tg.rate > 0).map((tg) => ({ item: Number(tg.item), rate: Number(tg.rate) })), choices: d.choices ?? {} });
   renderPlanner();
@@ -700,8 +700,8 @@ function loadPlan() {
 
 // ---------- material flow matrix ----------
 
-// Zeilen = produzierte Items (Output), Spalten = benötigte Items (Input). Zeilen und Spalten sind gleich sortiert: nach Tier und Name,
-// wobei ein Item (laut Blueprints) immer erst nach seinen Inputs steht.
+// Rows = produced items (output), columns = required items (input). Rows and columns are sorted the same way: by tier and name,
+// with an item (according to blueprints) always appearing after its inputs.
 function renderFlow() {
   const host = $("#tab-flow");
   const v = view.flow;
@@ -730,8 +730,8 @@ function renderFlow() {
       }
     }
 
-    // Für die Abhängigkeiten zählen nur Blueprints ohne "v2"-Gebäude
-    // (unabhängig vom Freischalt-Filter); nur Items ohne solchen Blueprint nutzen ersatzweise die übrigen.
+    // For dependencies, only count blueprints without "v2" buildings
+    // (regardless of the unlock filter); only use the remaining ones for items without such a blueprint.
     const isUpgrade = (b) => /\bv([2-9]|\d{2,})\b/i.test(buildingById(b.building_id)?.name ?? "");
     const baseBps = db.blueprints.filter((b) => !isUpgrade(b));
     const hasBase = new Set(baseBps.map((b) => b.output_item_id));
@@ -741,7 +741,7 @@ function renderFlow() {
       inputsOf.set(b.output_item_id, [...(inputsOf.get(b.output_item_id) ?? []), ...b.inputs.map((i) => i.item_id)]);
     }
     const byTier = (a, b) => (itemById(a)?.tier ?? 0) - (itemById(b)?.tier ?? 0) || String(itemById(a)?.name).localeCompare(itemById(b)?.name);
-    // Grundreihenfolge: Tier, dann Name. Vor jedem Item werden jedoch zuerst seine (noch nicht eingereihten) Inputs eingereiht.
+    // Basic order: tier, then name. However, before each item, its (not yet placed) inputs are placed first.
     const pos = new Map();
     const place = (id, stack = new Set()) => {
       if (pos.has(id) || stack.has(id)) return;
@@ -756,7 +756,7 @@ function renderFlow() {
     const cols = [...ins].filter((id) => itemById(id)).sort(order);
     const shownRows = rows, shownCols = cols;
 
-    // Ein Input belegt das Transportnetz von seiner ersten bis zur letzten Verwendung (Zeilenindex in `rows`)
+    // An input occupies the transport network from its first to its last usage (row index in `rows`)
     const span = new Map();
     for (const c of shownCols) {
       const used = rows.map((r, i) => (cell.has(r + ">" + c) ? i : -1)).filter((i) => i >= 0);
@@ -795,7 +795,7 @@ function renderFlow() {
       table.querySelectorAll(`tbody tr[data-r="${r}"]`).forEach((e) => e.classList.toggle(cls, on));
       table.querySelectorAll(`[data-c="${c}"]`).forEach((e) => e.classList.toggle(cls, on));
     };
-    // Angeklickte Zeile/Spalte bleibt hervorgehoben (als Item-IDs gemerkt, damit sie ein Neuzeichnen überdauert)
+    // Clicked row/column remains highlighted (stored as item IDs so it persists through a redraw)
     const pinIdx = () => [v.pin?.r != null ? rows.indexOf(v.pin.r) : "", v.pin?.c != null ? shownCols.indexOf(v.pin.c) : ""];
     mark(...pinIdx(), true, "pin");
     let cur = null;
@@ -859,7 +859,7 @@ function renderAll() {
   applyAuthUi();
 }
 
-// Header (Login/Logout) und Bedienelemente, die einen Benutzer erfordern
+// Header (Login/Logout) and controls that require a user
 function applyAuthUi() {
   const host = $("#auth");
   if (!auth.enabled) host.innerHTML = "";

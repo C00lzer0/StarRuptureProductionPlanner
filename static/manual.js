@@ -1,7 +1,7 @@
 "use strict";
-// Manueller Planer: Gebäude auf einem Raster platzieren und verbinden.
-// 1 Rasterzelle = 1 Baueinheit des Gebäudes (z.B. 6*8 = 6x8 Zellen); CELL = Pixel pro Zelle bei Zoom 1.
-// Eingänge liegen lokal immer an der oberen, der Ausgang an der unteren X-Achse des Gebäudes; Rotation dreht beides mit.
+// Manual planner: Place and connect buildings on a grid.
+// 1 grid cell = 1 building unit (e.g., 6*8 = 6x8 cells); CELL = pixels per cell at zoom level 1.
+// Entrances are always located along the top edge of the building, and the exit along the bottom edge; rotation affects both accordingly.
 const CELL = 40, STORE_KEY = "manualPlan.v1";
 const mp = { nodes: [], links: [], view: { x: 40, y: 40, k: 1 }, nextId: 1, sel: null, place: null, drag: null, mouse: { x: 0, y: 0 }, planId: null, planName: "", owner: "" };
 const mpPicker = { category: "", search: "" };
@@ -24,15 +24,15 @@ function mpLoad() {
   } catch { /* ignore broken data */ }
 }
 
-// Der Entwurf im Browser gehört dem angemeldeten Benutzer: bei anderem Benutzer (oder nach dem Abmelden)
-// wird er verworfen. Ein Entwurf ohne Besitzer (abgemeldet gezeichnet) wird vom Anmeldenden übernommen.
+// The draft in the browser belongs to the logged-in user; if a different user logs in (or if the user logs out),
+// the draft is discarded. A draft with no owner (created while logged out) is claimed by the user who logs in.
 function mpSwitchUser(login) {
   if (mp.owner && mp.owner !== login) Object.assign(mp, { nodes: [], links: [], nextId: 1, planId: null, planName: "", sel: null, place: null, drag: null });
   mp.owner = login;
   mpSave();
 }
 
-// Gespeichert wird nur das Layout; die Ansicht (Zoom/Position) gehört nicht zum Plan
+// Only the layout is saved; the view (zoom/position) is not part of the plan
 const mpPlanData = () => JSON.stringify({ nodes: mp.nodes, links: mp.links, nextId: mp.nextId });
 
 async function mpSavePlan(asNew) {
@@ -95,7 +95,7 @@ function mpPorts(n) {
 }
 const mpPort = (nodeId, kind, idx) => { const n = mpNode(nodeId); return n && mpPorts(n).find((p) => p.kind === kind && p.idx === idx); };
 
-// Anschlüsse von Transportgebäuden (für beliebige Items): Anzahl je Seite laut Gebäude, gleichmäßig verteilt; nur Anzeige, noch nicht verbindbar
+// Free ports of transport buildings (for any items): number per side according to the building, evenly distributed; display only, not yet connectable
 function mpFreePorts(n) {
   const counts = parsePorts(buildingById(n.bid)?.ports);
   if (!counts) return [];
@@ -154,7 +154,7 @@ function mpNodeSvg(n, ghost, bad) {
   const throughput = b?.throughput != null ? t("graph.perMin", { amount: fmt(b.throughput) }) : "";
   const baseName = bp?.name ?? b?.name ?? "?";
   const name = !bp && throughput ? throughput : baseName.length > maxChars ? baseName.slice(0, maxChars - 1) + "…" : baseName;
-  // Der Bereich zwischen den Port-Symbolen (oben Eingänge, unten Ausgang) wird für Symbol und Namen genutzt
+  // The area between the port symbols (top for inputs, bottom for outputs) is used for the icon and name
   const PORT_MARGIN = 36, PAD = 8, LABEL_H = 16;
   const areaH = Math.max(0, py - 2 * PORT_MARGIN);
   const iconSize = Math.max(16, Math.min(px - 2 * PAD, areaH - LABEL_H));
@@ -462,7 +462,7 @@ function renderBuildingPicker() {
   mpToolbar();
 }
 
-// Wird von renderAll() aufgerufen (Daten oder Sprache geändert)
+// Called by renderAll() (data or language changed)
 function renderManual() {
   const categorySelect = $("#m-building-category");
   categorySelect.innerHTML = `<option value="">${t("manual.allCategories")}</option>` +
