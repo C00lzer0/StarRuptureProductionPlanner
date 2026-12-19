@@ -33,6 +33,7 @@
     <div class="toolbar">
       <label><span data-i18n="planner.target"></span> <select id="p-target"></select></label>
       <button id="p-add-target" type="button" data-i18n="planner.addTarget"></button>
+      <label><span data-i18n="planner.defaultBlueprint"></span> <select id="p-blueprint-version"><option value="1" data-i18n="planner.blueprintDefault">1 (default)</option><option value="2">2 (V2 / V2 A)</option><option value="3">3 (V2 / V2 A / V2 B)</option></select></label>
       <span class="sep"></span>
       <label><span data-i18n="planner.plan"></span> <select id="p-saved"></select></label>
       <button id="p-load" data-i18n="planner.load"></button>
@@ -47,6 +48,18 @@
         <button data-view="summary" data-i18n="view.summary"></button>
       </div>
       <span class="info" data-i18n="planner.info"></span>
+      <label><span data-i18n="planner.layout"></span> <select id="p-layout">
+        <option value="layered" data-i18n="planner.layoutLayered"></option>
+        <option value="connected" data-i18n="planner.layoutConnected"></option>
+      </select></label>
+      <label><span data-i18n="planner.edgeStyle"></span> <select id="p-edge-style">
+        <option value="bezier" data-i18n="planner.edgeBezier"></option>
+        <option value="orthogonal" data-i18n="planner.edgeOrthogonal"></option>
+        <option value="orthogonal-curved" data-i18n="planner.edgeOrthogonalCurved"></option>
+        <option value="auto" data-i18n="planner.edgeAuto" selected></option>
+      </select></label>
+      <label><span data-i18n="planner.grid"></span> <select id="p-grid-style"><option value="lines" data-i18n="planner.gridLines"></option><option value="dots" data-i18n="planner.gridDots"></option></select></label>
+      <label><input id="p-grid-snap" type="checkbox" checked> <span data-i18n="planner.gridSnap"></span></label>
       <button id="p-center" type="button" data-i18n="manual.reset"></button>
       <span id="p-warn" class="warn"></span>
     </div>
@@ -84,6 +97,7 @@
       <label><span data-i18n="manual.blueprint"></span> <select id="m-bp"></select></label>
       <button id="m-del" type="button" class="danger" data-i18n="manual.delete"></button>
       <span class="sep"></span>
+      <label><span data-i18n="planner.grid"></span> <select id="m-grid-style"><option value="lines" data-i18n="planner.gridLines"></option><option value="dots" data-i18n="planner.gridDots"></option></select></label>
       <button id="m-center" type="button" data-i18n="manual.reset"></button>
       <button id="m-clear" type="button" class="danger" data-i18n="manual.clear"></button>
     </div>

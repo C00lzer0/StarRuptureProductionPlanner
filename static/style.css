@@ -88,22 +88,25 @@ svg .alt-badge { fill:#b07cf5; font-size:16px; font-weight:700; }
 .info { color:var(--muted); }
 .info::before { content:"ℹ️ "; }
 .flow-info { flex:1 1 320px; white-space:pre-line; font-size:12px; }
-.node { cursor:pointer; }
+.node { cursor:move; }
 .node:hover rect { stroke:var(--accent); }
-.edge { fill:none; stroke:#5b6678; stroke-width:1.5; }
-.edge-label { font-size:11px; paint-order:stroke; stroke:var(--panel); stroke-width:4px; }
+.edge { fill:none; stroke:var(--edge-color, #5b6678); stroke-width:1.5; }
+.edge-label { pointer-events:none; }
+.edge-label text { font-size:11px; paint-order:stroke; stroke:#1c242c; stroke-width:7px; stroke-linejoin:round; }
+.edge-label .edge-rate { font-weight:700; }
 .pport { stroke:#111; stroke-width:1.5; }
-.pport.in, .port-hl.in { fill:#4aa3df; }
+.pport.in { fill:var(--port-color, #4aa3df); }
+.port-hl.in { fill:#4aa3df; }
 .pport.out, .port-hl.out { fill:#6fcf8f; }
 .hl .node:not(.linked-in):not(.linked-out):not(:hover) { opacity:.35; }
-.hl .edge, .hl .edge-label { opacity:.12; }
+.hl .edge, .hl .edge-label:not(.hl) { opacity:.12; }
 .node.linked-in rect { stroke:#4aa3df; stroke-width:3; }
 .node.linked-out rect { stroke:#6fcf8f; stroke-width:3; }
 #p-hl { pointer-events:none; }
 .edge-hl { fill:none; stroke-width:3.5; }
 .edge-hl.in { stroke:#4aa3df; }
 .edge-hl.out { stroke:#6fcf8f; }
-.edge-label.hl { font-weight:700; stroke-width:5px; }
+.edge-label.hl text { font-weight:700; }
 .port-hl { stroke:#111; stroke-width:1.5; }
 table { border-collapse:collapse; background:var(--panel); min-width:480px; }
 th, td { padding:6px 12px; border-bottom:1px solid var(--line); text-align:left; }

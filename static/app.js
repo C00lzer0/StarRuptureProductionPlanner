@@ -28,8 +28,7 @@ const tableHeaderObservers = new WeakMap();
 const auth = { enabled: false, user: null };
 const isAdmin = () => !!auth.user?.is_admin;
 const view = { items: { filter: "", tier: "", sort: "tier-name" }, blueprints: { search: "", status: "", tierFrom: "", tierTo: "" }, flow: { unlockedOnly: true, search: "" } };
-// targets: [{ item, rate }] – null bis zur ersten Initialisierung in renderPlanner
-const plan = { id: null, name: "", targets: null, choices: {} };
+const plan = { id: null, name: "", targets: [], choices: {}, positions: {}, blueprintVersion: 1, layout: "layered" };
 const isTarget = (id) => !!plan.targets?.some((tg) => tg.item === id);
 const defaultRate = (id) => chosenBlueprint(id, new Set())?.output_amount;
 
@@ -109,7 +108,19 @@ function chosenBlueprint(itemId, stack) {
   const c = plan.choices[itemId];
   if (c === 0) return null;
   const list = bpsFor(itemId);
-  return list.find((b) => b.id === c) || list[0] || null;
+  const explicit = list.find((b) => b.id === c);
+  if (explicit) return explicit;
+  for (let version = plan.blueprintVersion === 3 ? 4 : plan.blueprintVersion === 2 ? 3 : 1; version >= 1; version--) {
+    const bp = list.find((b) => blueprintVersion(b) === version);
+    if (bp) return bp;
+  }
+  return list[0] || null;
+}
+
+function blueprintVersion(bp) {
+  if (/\bv2\s+b\s*$/i.test(bp.name)) return 4;
+  if (/\bv2\s+a\s*$/i.test(bp.name)) return 3;
+  return /\bv2\s*$/i.test(bp.name) ? 2 : 1;
 }
 
 function calculate() {
@@ -166,13 +177,167 @@ function calculate() {
 
 // ---------- planner rendering ----------
 
-const NW = 220, NH = 74, GX = 100, GY = 24, PAD = 20, PGRID = 40;
-const pv = { x: 0, y: 0, k: 1, key: null, fitted: false, moved: false, drag: null, geo: null, hover: null };
+const PGRID = 40, NW = 6 * PGRID, NH = 2 * PGRID, GX = 3 * PGRID, GY = PGRID, PAD = 20;
+const pv = { x: 0, y: 0, k: 1, key: null, fitted: false, moved: false, drag: null, geo: null, hover: null, grid: "lines", snap: true, edgeStyle: "auto" };
+const P_EDGE_COLORS = ["#d79b5a", "#61a8d7", "#d0b550", "#b77ac2", "#70b98d", "#dc8b80", "#9d9dcc"];
+const pEdgeColor = (id) => P_EDGE_COLORS[((id % P_EDGE_COLORS.length) + P_EDGE_COLORS.length) % P_EDGE_COLORS.length];
+
+function pSnap(pos) {
+  return { x: Math.round(pos.x / PGRID) * PGRID, y: Math.round(pos.y / PGRID) * PGRID };
+}
+
+function gridSvg(prefix, size, view, style) {
+  const mark = (step, color, width) => style === "dots"
+    ? [0, step].flatMap((x) => [0, step].map((y) => `<circle cx="${x}" cy="${y}" r="${width / view.k}" fill="${color}"/>`)).join("")
+    : `<path d="M${step} 0H0V${step}" fill="none" stroke="${color}" stroke-width="${width / view.k}"/>`;
+  return `<pattern id="${prefix}-grid" width="${size}" height="${size}" patternUnits="userSpaceOnUse" patternTransform="translate(${view.x} ${view.y}) scale(${view.k})">${mark(size, "#313946", 1)}</pattern>
+    <pattern id="${prefix}-grid5" width="${size * 5}" height="${size * 5}" patternUnits="userSpaceOnUse" patternTransform="translate(${view.x} ${view.y}) scale(${view.k})">${mark(size * 5, "#4a5568", 1.5)}</pattern>`;
+}
+
+function pInputPorts() {
+  if (pv.geo.inputPorts) return pv.geo.inputPorts;
+  const groups = new Map(), ports = new Map();
+  for (const edge of pv.geo.edges ?? []) {
+    if (!groups.has(edge.to)) groups.set(edge.to, []);
+    groups.get(edge.to).push(edge);
+  }
+  for (const [id, edges] of groups) {
+    const target = pv.geo.pos.get(id);
+    edges.sort((a, b) => pv.geo.pos.get(a.from).y - pv.geo.pos.get(b.from).y || a.from - b.from);
+    const spacing = edges.length > 1 ? Math.min(16, (NH - 20) / (edges.length - 1)) : 0;
+    edges.forEach((edge, i) => {
+      const y = target.y + NH / 2 + (i - (edges.length - 1) / 2) * spacing;
+      let approach = target.x - 18 - i * 12;
+      for (const [otherId, p] of pv.geo.pos) {
+        if (otherId === id || y <= p.y - 12 || y >= p.y + NH + 12 || p.x - 12 >= target.x - 2) continue;
+        if (p.x + NW + 12 > approach) approach = Math.min(target.x - 18, p.x + NW + 12);
+      }
+      ports.set(edge, { y, approach });
+    });
+  }
+  pv.geo.inputPorts = ports;
+  return ports;
+}
+
+function pAutoRoute(start, end) {
+  if (!pv.geo.routeGraph) {
+    const positions = [...pv.geo.pos.values()];
+    const obstacles = positions.map((p) => ({ left: p.x - 12, right: p.x + NW + 12, top: p.y - 12, bottom: p.y + NH + 12 }));
+    const ports = [...pInputPorts().values()];
+    const xs = [...new Set([...positions.flatMap((p) => [p.x - 18, p.x + NW + 16, p.x - 12, p.x + NW + 12]), ...ports.map((p) => p.approach)])].sort((a, b) => a - b);
+    const ys = [...new Set([...positions.flatMap((p) => [p.y + NH / 2, p.y - 12, p.y + NH + 12]), ...ports.map((p) => p.y)])].sort((a, b) => a - b);
+    const inside = (x, y) => obstacles.some((o) => x > o.left && x < o.right && y > o.top && y < o.bottom);
+    const clear = (a, b) => obstacles.every((o) => a.y === b.y
+      ? a.y <= o.top || a.y >= o.bottom || Math.max(Math.min(a.x, b.x), o.left) >= Math.min(Math.max(a.x, b.x), o.right)
+      : a.x <= o.left || a.x >= o.right || Math.max(Math.min(a.y, b.y), o.top) >= Math.min(Math.max(a.y, b.y), o.bottom));
+    const points = [], indices = new Map();
+    for (const x of xs) for (const y of ys) {
+      if (inside(x, y)) continue;
+      indices.set(`${x},${y}`, points.length);
+      points.push({ x, y, links: [] });
+    }
+    const connect = (a, b) => {
+      const ai = indices.get(`${a.x},${a.y}`), bi = indices.get(`${b.x},${b.y}`);
+      if (ai == null || bi == null || !clear(a, b)) return;
+      const cost = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+      points[ai].links.push([bi, cost]);
+      points[bi].links.push([ai, cost]);
+    };
+    for (const x of xs) for (let i = 1; i < ys.length; i++) connect({ x, y: ys[i - 1] }, { x, y: ys[i] });
+    for (const y of ys) for (let i = 1; i < xs.length; i++) connect({ x: xs[i - 1], y }, { x: xs[i], y });
+    pv.geo.routeGraph = { points, indices };
+  }
+  const { points, indices } = pv.geo.routeGraph;
+  const from = indices.get(`${start.x},${start.y}`), to = indices.get(`${end.x},${end.y}`);
+  if (from == null || to == null) return [start, { x: (start.x + end.x) / 2, y: start.y }, { x: (start.x + end.x) / 2, y: end.y }, end];
+  const distances = points.map(() => Infinity), previous = points.map(() => -1), queue = [];
+  const push = (entry) => {
+    queue.push(entry);
+    let i = queue.length - 1;
+    while (i > 0) {
+      const parent = Math.floor((i - 1) / 2);
+      if (queue[parent][0] <= entry[0]) break;
+      queue[i] = queue[parent];
+      i = parent;
+    }
+    queue[i] = entry;
+  };
+  const pop = () => {
+    const first = queue[0], last = queue.pop();
+    if (queue.length) {
+      let i = 0;
+      while (i * 2 + 1 < queue.length) {
+        let child = i * 2 + 1;
+        if (child + 1 < queue.length && queue[child + 1][0] < queue[child][0]) child++;
+        if (queue[child][0] >= last[0]) break;
+        queue[i] = queue[child];
+        i = child;
+      }
+      queue[i] = last;
+    }
+    return first;
+  };
+  distances[from] = 0;
+  push([0, from]);
+  while (queue.length) {
+    const [distance, current] = pop();
+    if (distance !== distances[current]) continue;
+    if (current === to) break;
+    for (const [next, cost] of points[current].links) {
+      if (distance + cost < distances[next]) {
+        distances[next] = distance + cost;
+        previous[next] = current;
+        push([distances[next], next]);
+      }
+    }
+  }
+  if (distances[to] === Infinity) return [start, { x: (start.x + end.x) / 2, y: start.y }, { x: (start.x + end.x) / 2, y: end.y }, end];
+  const route = [];
+  for (let at = to; at >= 0; at = previous[at]) {
+    route.push({ x: points[at].x, y: points[at].y });
+    if (at === from) break;
+  }
+  route.reverse();
+  return route.filter((p, i) => i === 0 || i === route.length - 1
+    || (p.x - route[i - 1].x) * (route[i + 1].y - p.y) !== (p.y - route[i - 1].y) * (route[i + 1].x - p.x));
+}
 
 function pEdgeGeom(e) {
   const a = pv.geo.pos.get(e.from), b = pv.geo.pos.get(e.to);
-  const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, mx = (x1 + x2) / 2;
-  return { x1, y1, x2, y2, mx, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 2},${y2}`, ly: (y1 + y2) / 2 - 4 };
+  const port = pv.edgeStyle === "auto" ? pInputPorts().get(e) : null;
+  const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = port?.y ?? b.y + NH / 2, mx = (x1 + x2) / 2;
+  const start = { x: x1, y: y1 }, end = { x: x2 - 2, y: y2 };
+  if (pv.edgeStyle === "bezier") return { x1, y1, x2, y2, mx, d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${end.x},${y2}`, ly: (y1 + y2) / 2 - 4 };
+  const points = pv.edgeStyle === "auto"
+    ? [start, ...pAutoRoute({ x: start.x + 16, y: start.y }, { x: port?.approach ?? end.x - 16, y: end.y }), end]
+    : [start, { x: mx, y: y1 }, { x: mx, y: y2 }, end];
+  let d = `M${start.x},${start.y}`;
+  if (pv.edgeStyle === "orthogonal-curved" || pv.edgeStyle === "auto") {
+    for (let i = 1; i < points.length - 1; i++) {
+      const prev = points[i - 1], point = points[i], next = points[i + 1];
+      const radius = Math.min(pv.edgeStyle === "auto" ? 8 : 12, Math.abs(point.x - prev.x) / 2 + Math.abs(point.y - prev.y) / 2, Math.abs(next.x - point.x) / 2 + Math.abs(next.y - point.y) / 2);
+      const before = { x: point.x + Math.sign(prev.x - point.x) * radius, y: point.y + Math.sign(prev.y - point.y) * radius };
+      const after = { x: point.x + Math.sign(next.x - point.x) * radius, y: point.y + Math.sign(next.y - point.y) * radius };
+      d += pv.edgeStyle === "auto" ? ` L${before.x},${before.y} L${after.x},${after.y}` : ` L${before.x},${before.y} Q${point.x},${point.y} ${after.x},${after.y}`;
+    }
+  } else {
+    d += points.slice(1, -1).map((p) => ` L${p.x},${p.y}`).join("");
+  }
+  d += ` L${end.x},${end.y}`;
+  const length = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+  let half = length / 2, label = start;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1], point = points[i], segment = Math.hypot(point.x - prev.x, point.y - prev.y);
+    if (segment && half <= segment) { label = { x: prev.x + (point.x - prev.x) * half / segment, y: prev.y + (point.y - prev.y) * half / segment }; break; }
+    half -= segment;
+  }
+  return { x1, y1, x2, y2, mx: label.x, d, ly: label.y - 4 };
+}
+
+function pEdgeLabel(e, g, attributes = "", highlight = false) {
+  const name = pv.geo.nodes?.get(e.from)?.item?.name ?? itemById(e.from)?.name ?? "";
+  return `<g class="edge-label${highlight ? " hl" : ""}" ${attributes} transform="translate(${g.mx},${g.ly})"><text text-anchor="middle">
+    <tspan x="0" y="-13">${esc(name)}</tspan><tspan x="0" y="0" class="edge-rate">${esc(t("graph.perMin", { amount: fmt(e.amount) }))}</tspan></text></g>`;
 }
 
 function pApplyView() {
@@ -182,52 +347,103 @@ function pApplyView() {
     const p = svg.querySelector("#" + id);
     if (!p) continue;
     p.setAttribute("patternTransform", `translate(${pv.x} ${pv.y}) scale(${pv.k})`);
-    p.firstElementChild.setAttribute("stroke-width", (id === "p-grid" ? 1 : 1.5) / pv.k);
+    for (const mark of p.children) mark.setAttribute(mark.tagName.toLowerCase() === "circle" ? "r" : "stroke-width", (id === "p-grid" ? 1 : 1.5) / pv.k);
   }
+}
+
+function pBounds() {
+  const positions = [...pv.geo.pos.values()];
+  const minX = Math.min(...positions.map((p) => p.x)) - PAD;
+  const minY = Math.min(...positions.map((p) => p.y)) - PAD;
+  const maxX = Math.max(...positions.map((p) => p.x + NW)) + PAD;
+  const maxY = Math.max(...positions.map((p) => p.y + NH)) + PAD;
+  return { minX, minY, width: maxX - minX, height: maxY - minY };
 }
 
 // Fits the entire graph into the visible area; if the tab is currently hidden, it will be done later
 function pFit() {
   const r = $("#p-svg").getBoundingClientRect();
   if (!pv.geo || !r.width || !r.height) { pv.fitted = false; return; }
-  const k = Math.min(1, (r.width - 2 * PAD) / pv.geo.W, (r.height - 2 * PAD) / pv.geo.H);
-  pv.k = Math.max(0.2, k);
-  pv.x = (r.width - pv.geo.W * pv.k) / 2;
-  pv.y = Math.max(PAD, (r.height - pv.geo.H * pv.k) / 2);
+  const bounds = pBounds();
+  pv.k = Math.min(1, r.width / bounds.width, r.height / bounds.height);
+  pv.x = (r.width - bounds.width * pv.k) / 2 - bounds.minX * pv.k;
+  pv.y = (r.height - bounds.height * pv.k) / 2 - bounds.minY * pv.k;
   pv.fitted = true;
   pApplyView();
 }
 
-function renderGraph(calc) {
-  const svg = $("#p-svg");
-  pv.hover = null;
-  if (!calc.nodes.size) { pv.geo = null; svg.innerHTML = `<text x="16" y="28" class="muted">${t("planner.chooseTarget")}</text>`; return; }
+function pLayout(calc) {
   const cols = new Map();
   for (const n of calc.nodes.values()) {
     if (!cols.has(n.depth)) cols.set(n.depth, []);
     cols.get(n.depth).push(n);
   }
-  const maxDepth = Math.max(...cols.keys());
+  const depths = [...cols.keys()].sort((a, b) => a - b);
+  if (plan.layout === "connected") {
+    const neighbors = new Map([...calc.nodes.keys()].map((id) => [id, []]));
+    for (const edge of calc.edges) {
+      neighbors.get(edge.from).push(edge.to);
+      neighbors.get(edge.to).push(edge.from);
+    }
+    for (let sweep = 0; sweep < 4; sweep++) {
+      const ranks = new Map();
+      for (const list of cols.values()) list.forEach((node, i) => ranks.set(node.id, i));
+      for (const depth of sweep % 2 ? [...depths].reverse() : depths) {
+        const list = cols.get(depth);
+        const scores = new Map(list.map((node, i) => {
+          const adjacent = neighbors.get(node.id).filter((id) => sweep % 2
+            ? calc.nodes.get(id).depth > depth : calc.nodes.get(id).depth < depth);
+          return [node.id, adjacent.length ? adjacent.reduce((sum, id) => sum + ranks.get(id), 0) / adjacent.length : i];
+        }));
+        list.sort((a, b) => scores.get(a.id) - scores.get(b.id));
+        list.forEach((node, i) => ranks.set(node.id, i));
+      }
+    }
+  }
+  const maxDepth = Math.max(...depths);
   const maxRows = Math.max(...[...cols.values()].map((c) => c.length));
-  const W = PAD * 2 + (maxDepth + 1) * NW + maxDepth * GX;
-  const H = PAD * 2 + maxRows * NH + (maxRows - 1) * GY;
+  const H = maxRows * NH + (maxRows - 1) * GY;
   const pos = new Map();
   for (const [d, list] of cols) {
     const colH = list.length * NH + (list.length - 1) * GY;
-    list.forEach((n, i) => pos.set(n.id, { x: PAD + (maxDepth - d) * (NW + GX), y: PAD + (H - PAD * 2 - colH) / 2 + i * (NH + GY) }));
+    list.forEach((n, i) => {
+      const saved = plan.positions[n.id];
+      pos.set(n.id, saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { ...saved } : pSnap({ x: (maxDepth - d) * (NW + GX), y: (H - colH) / 2 + i * (NH + GY) }));
+    });
   }
-  pv.geo = { pos, edges: calc.edges, W, H };
+  return pos;
+}
+
+function renderGraph(calc) {
+  const svg = $("#p-svg");
+  pv.hover = null;
+  svg.classList.remove("hl");
+  if (!calc.nodes.size) {
+    pv.geo = null;
+    pv.key = null;
+    svg.innerHTML = `<defs>${gridSvg("p", PGRID, pv, pv.grid)}</defs><rect width="100%" height="100%" fill="url(#p-grid)"/><rect width="100%" height="100%" fill="url(#p-grid5)"/><text x="16" y="28" class="muted">${t("planner.chooseTarget")}</text>`;
+    return;
+  }
+  const pos = pLayout(calc);
+  pv.geo = { pos, edges: calc.edges, nodes: calc.nodes };
   const hasIn = new Set(calc.edges.map((e) => e.to)), hasOut = new Set(calc.edges.map((e) => e.from));
+  const inputCircles = new Map();
+  if (pv.edgeStyle === "auto") {
+    for (const [i, edge] of calc.edges.entries()) {
+      const circles = inputCircles.get(edge.to) ?? [];
+      circles.push(`<circle class="pport in" data-input-port="${i}" style="--port-color:${pEdgeColor(edge.from)}" cx="0" cy="${pInputPorts().get(edge).y - pos.get(edge.to).y}" r="5"/>`);
+      inputCircles.set(edge.to, circles);
+    }
+  }
   const arrow = (id, color) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker>`;
-  let s = `<defs>${arrow("arr", "#5b6678")}${arrow("arr-in", "#4aa3df")}${arrow("arr-out", "#6fcf8f")}
+  let s = `<defs>${[...hasOut].map((id) => arrow(`arr-${id}`, pEdgeColor(id))).join("")}${arrow("arr-in", "#4aa3df")}${arrow("arr-out", "#6fcf8f")}
     <clipPath id="p-title-clip"><rect x="46" y="0" width="${NW - 56}" height="40"/></clipPath>
-    <pattern id="p-grid" width="${PGRID}" height="${PGRID}" patternUnits="userSpaceOnUse"><path d="M${PGRID} 0H0V${PGRID}" fill="none" stroke="#313946"/></pattern>
-    <pattern id="p-grid5" width="${PGRID * 5}" height="${PGRID * 5}" patternUnits="userSpaceOnUse"><path d="M${PGRID * 5} 0H0V${PGRID * 5}" fill="none" stroke="#4a5568"/></pattern></defs>
+    ${gridSvg("p", PGRID, pv, pv.grid)}</defs>
     <rect width="100%" height="100%" fill="url(#p-grid)"/><rect width="100%" height="100%" fill="url(#p-grid5)"/><g id="p-view"><g>`;
-  for (const e of calc.edges) {
+  for (const [i, e] of calc.edges.entries()) {
     const g = pEdgeGeom(e);
-    s += `<path class="edge" marker-end="url(#arr)" d="${g.d}"/>`;
-    s += `<text class="edge-label" x="${g.mx}" y="${g.ly}" text-anchor="middle">${t("graph.perMin", { amount: fmt(e.amount) })}</text>`;
+    s += `<path class="edge" data-edge="${i}" style="--edge-color:${pEdgeColor(e.from)}" marker-end="url(#arr-${e.from})" d="${g.d}"/>`;
+    s += pEdgeLabel(e, g, `data-edge-label="${i}"`);
   }
   s += "</g><g>";
   for (const n of calc.nodes.values()) {
@@ -245,11 +461,11 @@ function renderGraph(calc) {
       <text x="46" y="46" class="muted">${t("graph.perMinSpaced", { amount: fmt(n.demand) })}</text>
       <text x="10" y="64" class="muted">${line2}</text>
       ${hasAlternative ? `<text class="alt-badge" x="${NW - 10}" y="64" text-anchor="end">⇄</text>` : ""}
-      ${hasIn.has(n.id) ? `<circle class="pport in" cx="0" cy="${NH / 2}" r="5"/>` : ""}${hasOut.has(n.id) ? `<circle class="pport out" cx="${NW}" cy="${NH / 2}" r="5"/>` : ""}</g>`;
+      ${pv.edgeStyle === "auto" ? (inputCircles.get(n.id) ?? []).join("") : hasIn.has(n.id) ? `<circle class="pport in" cx="0" cy="${NH / 2}" r="5"/>` : ""}${hasOut.has(n.id) ? `<circle class="pport out" cx="${NW}" cy="${NH / 2}" r="5"/>` : ""}</g>`;
   }
   svg.innerHTML = s + `</g><g id="p-hl"></g></g>`;
   pFitTitles();
-  const key = plan.targets.map((tg) => tg.item).join(",");
+  const key = [...calc.nodes.values()].map((n) => `${n.id}:${n.depth}`).sort().join(",");
   if (!pv.fitted || pv.key !== key) { pv.key = key; pFit(); } else pApplyView();
 }
 
@@ -282,16 +498,20 @@ function pHighlight(id) {
     const g = pEdgeGeom(e);
     s += `<path class="edge-hl ${cls}" marker-end="url(#arr-${cls})" d="${g.d}"/>
       <circle class="port-hl ${cls}" cx="${g.x1}" cy="${g.y1}" r="6"/><circle class="port-hl ${cls}" cx="${g.x2}" cy="${g.y2}" r="6"/>
-      <text class="edge-label hl" x="${g.mx}" y="${g.ly}" text-anchor="middle">${t("graph.perMin", { amount: fmt(e.amount) })}</text>`;
+      ${pEdgeLabel(e, g, "", true)}`;
   }
   hl.innerHTML = s;
 }
 
 function pInit() {
   const svg = $("#p-svg");
+  new ResizeObserver(() => { if (pv.geo) pFit(); }).observe(svg);
   svg.addEventListener("mousedown", (e) => {
     if (e.button !== 0 && e.button !== 1) return;
-    pv.drag = { sx: e.clientX, sy: e.clientY, vx: pv.x, vy: pv.y };
+    const node = e.button === 0 && e.target.closest(".node");
+    const id = node && Number(node.dataset.item);
+    const pos = id && pv.geo?.pos.get(id);
+    pv.drag = pos ? { type: "node", id, sx: e.clientX, sy: e.clientY, x: pos.x, y: pos.y } : { type: "pan", sx: e.clientX, sy: e.clientY, vx: pv.x, vy: pv.y };
     pv.moved = false;
     if (e.button === 1) e.preventDefault();
   });
@@ -301,9 +521,31 @@ function pInit() {
     if (!pv.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
     pv.moved = true;
     svg.classList.add("panning");
-    pv.x = d.vx + e.clientX - d.sx;
-    pv.y = d.vy + e.clientY - d.sy;
-    pApplyView();
+    if (d.type === "node") {
+      let pos = { x: d.x + (e.clientX - d.sx) / pv.k, y: d.y + (e.clientY - d.sy) / pv.k };
+      if (pv.snap) pos = pSnap(pos);
+      const previous = pv.geo.pos.get(d.id);
+      if (pos.x === previous.x && pos.y === previous.y) return;
+      pv.geo.pos.set(d.id, pos);
+      pv.geo.routeGraph = null;
+      pv.geo.inputPorts = null;
+      plan.positions[d.id] = pos;
+      svg.querySelector(`.node[data-item="${d.id}"]`).setAttribute("transform", `translate(${pos.x},${pos.y})`);
+      pv.geo.edges.forEach((edge, i) => {
+        const g = pEdgeGeom(edge);
+        svg.querySelector(`[data-edge="${i}"]`).setAttribute("d", g.d);
+        const label = svg.querySelector(`[data-edge-label="${i}"]`);
+        label.setAttribute("transform", `translate(${g.mx},${g.ly})`);
+        svg.querySelector(`[data-input-port="${i}"]`)?.setAttribute("cy", g.y2 - pv.geo.pos.get(edge.to).y);
+      });
+      const hover = pv.hover;
+      pv.hover = null;
+      pHighlight(hover);
+    } else {
+      pv.x = d.vx + e.clientX - d.sx;
+      pv.y = d.vy + e.clientY - d.sy;
+      pApplyView();
+    }
   });
   window.addEventListener("mouseup", () => { pv.drag = null; svg.classList.remove("panning"); });
   svg.addEventListener("click", (e) => {
@@ -320,13 +562,28 @@ function pInit() {
     e.preventDefault();
     const r = svg.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
-    const k = Math.min(4, Math.max(0.2, pv.k * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    const k = Math.min(4, Math.max(Math.min(0.001, pv.k), pv.k * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
     pv.x = px - ((px - pv.x) / pv.k) * k;
     pv.y = py - ((py - pv.y) / pv.k) * k;
     pv.k = k;
     pApplyView();
   }, { passive: false });
   $("#p-center").onclick = pFit;
+  $("#p-grid-style").onchange = (e) => { pv.grid = e.target.value; renderPlanner(); };
+  $("#p-grid-snap").onchange = (e) => { pv.snap = e.target.checked; };
+  $("#p-edge-style").onchange = (e) => { pv.edgeStyle = e.target.value; renderPlanner(); };
+  $("#p-blueprint-version").onchange = (e) => { plan.blueprintVersion = Number(e.target.value); renderPlanner(); };
+  $("#p-layout").onchange = (e) => {
+    if (e.target.value === plan.layout) return;
+    if (Object.keys(plan.positions).length && !confirm(t("planner.layoutConfirm"))) {
+      e.target.value = plan.layout;
+      return;
+    }
+    plan.layout = e.target.value;
+    plan.positions = {};
+    pv.fitted = false;
+    renderPlanner();
+  };
 }
 
 function renderSummary(calc) {
@@ -358,12 +615,9 @@ function renderSummary(calc) {
 
 function renderPlanner() {
   const opts = (list, sel) => list.map((i) => `<option value="${i.id}" ${i.id === sel ? "selected" : ""}>${esc(i.icon && !isUrl(i.icon) ? i.icon + " " : "")}${esc(i.name)}</option>`).join("");
-  const producible = db.items.filter((i) => bpsFor(i.id).length);
-  if (!plan.targets) {
-    const first = producible[0] ?? db.items[0];
-    plan.targets = first ? [{ item: first.id, rate: defaultRate(first.id) ?? 60 }] : [];
-  }
   plan.targets = plan.targets.filter((tg) => itemById(tg.item));
+  $("#p-blueprint-version").value = String(plan.blueprintVersion);
+  $("#p-layout").value = plan.layout;
   const select = $("#p-target");
   const candidates = itemsByName().filter((i) => bpsFor(i.id).length && !isTarget(i.id));
   const prev = Number(select.value);
@@ -388,9 +642,10 @@ function chooseBlueprint(itemId) {
     ? `<div class="toolbar"><label>${t("planner.rate")} <input name="rate" type="number" min="0.01" step="any" value="${target.rate}"><button type="button" id="dlg-rate-reset">↺</button></label>
         <button type="button" id="dlg-remove-target" class="danger">${t("planner.removeTarget")}</button></div>`
     : `<div class="toolbar"><button type="button" id="dlg-make-target">${t("planner.makeTarget")}</button></div>`;
+  let choiceChanged = false;
   const applyChoice = (f) => {
     const bp = new FormData(f).get("bp");
-    if (bp != null) plan.choices[itemId] = Number(bp);
+    if (choiceChanged && bp != null) plan.choices[itemId] = Number(bp);
   };
   openDialog(t("bp.chooseTitle", { name: itemById(itemId)?.name }), radios + targetBody, (f) => {
     if (target) {
@@ -402,6 +657,7 @@ function chooseBlueprint(itemId) {
     renderPlanner();
   });
   const form = $("#dlg-form"), dlg = $("#dlg");
+  form.querySelectorAll('input[name="bp"]').forEach((r) => r.addEventListener("change", () => { choiceChanged = true; }));
   // Default amount is based on the blueprint currently selected in the dialog
   const selectedDefault = () => {
     const v = Number(new FormData(form).get("bp") ?? cur);
@@ -674,7 +930,7 @@ function editBlueprint(bp) {
 
 // ---------- plan save / load ----------
 
-const planData = () => JSON.stringify({ targets: plan.targets, choices: plan.choices });
+const planData = () => JSON.stringify({ targets: plan.targets, choices: plan.choices, positions: plan.positions, blueprintVersion: plan.blueprintVersion, layout: plan.layout });
 
 async function savePlan(asNew) {
   const name = $("#p-name").value.trim();
@@ -694,7 +950,8 @@ function loadPlan() {
   const d = JSON.parse(p.data);
   // Older plans save exactly one target (target/rate)
   const targets = Array.isArray(d.targets) ? d.targets : d.target ? [{ item: d.target, rate: d.rate }] : [];
-  Object.assign(plan, { id: p.id, name: p.name, targets: targets.filter((tg) => tg.item && tg.rate > 0).map((tg) => ({ item: Number(tg.item), rate: Number(tg.rate) })), choices: d.choices ?? {} });
+  Object.assign(plan, { id: p.id, name: p.name, targets: targets.filter((tg) => tg.item && tg.rate > 0).map((tg) => ({ item: Number(tg.item), rate: Number(tg.rate) })), choices: d.choices ?? {}, positions: d.positions ?? {}, blueprintVersion: [1, 2, 3].includes(d.blueprintVersion) ? d.blueprintVersion : 1, layout: ["layered", "connected"].includes(d.layout) ? d.layout : "layered" });
+  pv.fitted = false;
   renderPlanner();
 }
 

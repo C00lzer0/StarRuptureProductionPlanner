@@ -3,7 +3,7 @@
 // 1 grid cell = 1 building unit (e.g., 6*8 = 6x8 cells); CELL = pixels per cell at zoom level 1.
 // Entrances are always located along the top edge of the building, and the exit along the bottom edge; rotation affects both accordingly.
 const CELL = 40, STORE_KEY = "manualPlan.v1";
-const mp = { nodes: [], links: [], view: { x: 40, y: 40, k: 1 }, nextId: 1, sel: null, place: null, drag: null, mouse: { x: 0, y: 0 }, planId: null, planName: "", owner: "" };
+const mp = { nodes: [], links: [], view: { x: 40, y: 40, k: 1 }, grid: "lines", nextId: 1, sel: null, place: null, drag: null, mouse: { x: 0, y: 0 }, planId: null, planName: "", owner: "" };
 const mpPicker = { category: "", search: "" };
 const mpCategories = [...BUILDING_CATEGORIES, "other"];
 
@@ -183,11 +183,7 @@ function mpRender() {
   const host = $("#m-svg");
   if (!host) return;
   const v = mp.view;
-  let s = `<defs>
-    <pattern id="m-grid" width="${CELL}" height="${CELL}" patternUnits="userSpaceOnUse" patternTransform="translate(${v.x} ${v.y}) scale(${v.k})">
-      <path d="M${CELL} 0H0V${CELL}" fill="none" stroke="#313946" stroke-width="${1 / v.k}"/></pattern>
-    <pattern id="m-grid5" width="${CELL * 5}" height="${CELL * 5}" patternUnits="userSpaceOnUse" patternTransform="translate(${v.x} ${v.y}) scale(${v.k})">
-      <path d="M${CELL * 5} 0H0V${CELL * 5}" fill="none" stroke="#4a5568" stroke-width="${1.5 / v.k}"/></pattern></defs>
+  let s = `<defs>${gridSvg("m", CELL, v, mp.grid)}</defs>
     <rect width="100%" height="100%" fill="url(#m-grid)"/><rect width="100%" height="100%" fill="url(#m-grid5)"/>
     <g transform="translate(${v.x} ${v.y}) scale(${v.k})">`;
   for (const l of mp.links) {
@@ -438,6 +434,7 @@ function mpInit() {
   $("#m-saveas").onclick = () => mpSavePlan(true);
   $("#m-delplan").onclick = mpDeletePlan;
   $("#m-new").onclick = mpNewPlan;
+  $("#m-grid-style").onchange = (e) => { mp.grid = e.target.value; mpRender(); };
   $("#m-center").onclick = () => { mp.view = { x: 40, y: 40, k: 1 }; mpSave(); mpRender(); };
   $("#m-clear").onclick = () => {
     if (!confirm(t("manual.clearConfirm"))) return;
