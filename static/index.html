@@ -95,11 +95,20 @@
       <button id="m-rot-l" type="button" data-i18n-title="manual.rotL">⟲</button>
       <button id="m-rot-r" type="button" data-i18n-title="manual.rotR">⟳</button>
       <label><span data-i18n="manual.blueprint"></span> <select id="m-bp"></select></label>
+      <label><span data-i18n="manual.rail"></span> <select id="m-rail"><option value="120">Rail V1 (120/min)</option><option value="240">Rail V2 (240/min)</option><option value="480">Rail V3 (480/min)</option></select></label>
+      <button id="m-reverse" type="button" data-i18n="manual.reverse"></button>
       <button id="m-del" type="button" class="danger" data-i18n="manual.delete"></button>
       <span class="sep"></span>
       <label><span data-i18n="planner.grid"></span> <select id="m-grid-style"><option value="lines" data-i18n="planner.gridLines"></option><option value="dots" data-i18n="planner.gridDots"></option></select></label>
       <button id="m-center" type="button" data-i18n="manual.reset"></button>
       <button id="m-clear" type="button" class="danger" data-i18n="manual.clear"></button>
+    </div>
+    <div class="toolbar">
+      <label><span data-i18n="manual.templates"></span> <select id="m-templates"></select></label>
+      <input id="m-template-name" maxlength="200" data-i18n-placeholder="manual.templateName">
+      <button id="m-template-save" type="button" data-i18n="manual.templateSave"></button>
+      <button id="m-template-place" type="button" data-i18n="manual.templatePlace"></button>
+      <button id="m-template-delete" type="button" class="danger" data-i18n="manual.templateDelete"></button>
     </div>
     <div class="toolbar"><span class="info" data-i18n="manual.hint"></span></div>
     <svg id="m-svg" class="manual-svg" tabindex="0"></svg>

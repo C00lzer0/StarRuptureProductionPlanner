@@ -143,21 +143,30 @@ dialog::backdrop { background:#0008; }
 .building-option small { color:var(--muted); }
 .building-option.selected { border-color:var(--accent); background:#f5a62322; }
 .manual-svg { flex:1; min-height:0; width:100%; background:var(--panel); border:1px solid var(--line); border-radius:6px; display:block; outline:none; user-select:none; }
-.mnode rect { fill:#27303b; stroke:#5b6678; stroke-width:2; cursor:move; }
-.mnode.sel rect { stroke:var(--accent); stroke-width:3; }
+.mnode > rect { fill:#27303b; stroke:#5b6678; stroke-width:2; cursor:move; }
+.mnode.sel > rect { stroke:var(--accent); stroke-width:3; }
 .mnode.ghost { opacity:.6; pointer-events:none; }
-.mnode.bad rect { stroke:var(--danger); fill:#d9534f44; }
+.mnode.bad > rect { stroke:var(--danger); fill:#d9534f44; }
 .mlabel { font-size:10px; }
+.mitem { cursor:move; }
+.mitem rect { fill:#27303b; stroke-width:1; }
+.mitem.available rect { stroke:#6fcf8f; }
+.mitem.missing rect { stroke:var(--danger); }
+.mitem text { font-size:10px; fill:#fff; }
 .mport { cursor:crosshair; }
 .mport circle { stroke:#111; stroke-width:1.5; }
 .mport.in circle { fill:#4aa3df; }
 .mport.out circle { fill:#6fcf8f; }
 .mport:hover circle { stroke:var(--accent); }
-.mport.free { cursor:default; } .mport.free circle { fill:#f5a623; }
+.mport.free circle { fill:#f5a623; }
 .mlink { fill:none; stroke:#8fb8de; stroke-width:3; pointer-events:none; }
 .mlink.sel { stroke:var(--accent); }
+.mlink.overloaded { stroke:var(--danger); }
 .mlink.pending { stroke-dasharray:6 4; }
 .mlink-hit { fill:none; stroke:transparent; stroke-width:12; cursor:pointer; }
+.mlink-label { fill:#fff; stroke:#27303b; stroke-width:3px; paint-order:stroke; text-anchor:middle; dominant-baseline:central; font-weight:bold; font-size:14px; cursor:pointer; }
+.mlink-label.overloaded { fill:#ff7777; }
+.mselection { fill:#4aa3df33; stroke:#4aa3df; stroke-width:1; stroke-dasharray:4 3; pointer-events:none; }
 #toast { position:fixed; right:16px; bottom:16px; background:var(--danger); padding:10px 16px; border-radius:6px; z-index:10; }
 #toast.ok { background:#3c8d57; }
 

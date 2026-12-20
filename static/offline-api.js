@@ -409,6 +409,7 @@ const Offline = (() => {
       version: 1,
       plans: all("SELECT id, name, data FROM plans WHERE user_id = ?", [USER_ID]),
       manual_plans: all("SELECT id, name, data FROM manual_plans WHERE user_id = ?", [USER_ID]),
+      manual_templates: readSettings().manualTemplates ?? [],
       building_unlocks: buildingsList().filter((b) => b.unlocked).map((b) => ({ id: b.id, unlocked: true })),
       blueprint_unlocks: blueprintsList().filter((b) => b.unlocked).map((b) => ({ id: b.id, unlocked: true })),
       map: readMap(false),
@@ -416,7 +417,8 @@ const Offline = (() => {
     if (match("PUT", "backup")) {
       if (!body || body.version !== 1 || !body.map || Array.isArray(body.map) || typeof body.map !== "object" || JSON.stringify(body.map).length > 5_000_000 ||
           !["plans", "manual_plans", "building_unlocks", "blueprint_unlocks"].every((key) => Array.isArray(body[key])) ||
-          body.plans.length > MAX_PLANS || body.manual_plans.length > MAX_PLANS) throw new HttpError(400, "Invalid backup");
+          body.plans.length > MAX_PLANS || body.manual_plans.length > MAX_PLANS ||
+          (body.manual_templates != null && (!Array.isArray(body.manual_templates) || new Blob([JSON.stringify(body.manual_templates)]).size > MAX_PLAN_BYTES))) throw new HttpError(400, "Invalid backup");
       for (const p of [...body.plans, ...body.manual_plans]) {
         validatePlan(p);
         try { JSON.parse(p.data); } catch { throw new HttpError(400, "Invalid plan data"); }
@@ -427,6 +429,7 @@ const Offline = (() => {
       tx(() => {
         for (const table of ["plans", "manual_plans", "user_building_unlocks", "user_blueprint_unlocks"]) run(`DELETE FROM ${table} WHERE user_id = ?`, [USER_ID]);
         for (const table of ["plans", "manual_plans"]) for (const p of body[table]) run(`INSERT INTO ${table} (user_id, name, data) VALUES (?, ?, ?)`, [USER_ID, p.name, p.data]);
+        if (body.manual_templates != null) writeSettings({ manualTemplates: body.manual_templates });
         for (const [table, column, key] of [["user_building_unlocks", "building_id", "building_unlocks"], ["user_blueprint_unlocks", "blueprint_id", "blueprint_unlocks"]]) {
           const source = key === "building_unlocks" ? "buildings" : "blueprints";
           run(`INSERT INTO ${table} (user_id, ${column}, unlocked) SELECT ?, id, 0 FROM ${source}`, [USER_ID]);

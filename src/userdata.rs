@@ -19,6 +19,8 @@ pub struct Backup {
     version: u8,
     plans: Vec<Plan>,
     manual_plans: Vec<Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    manual_templates: Option<Value>,
     building_unlocks: Vec<Unlock>,
     blueprint_unlocks: Vec<Unlock>,
     map: Value,
@@ -253,6 +255,17 @@ pub async fn backup_get(AuthUser(user): AuthUser, State(s): State<AppState>) -> 
             .fetch_all(&mut *tx)
             .await
             .map_err(err)?;
+    let templates: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM settings WHERE user_id = ? AND key = 'manualTemplates'",
+    )
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(err)?;
+    let manual_templates = Some(match templates {
+        Some(value) => serde_json::from_str(&value).map_err(json_error)?,
+        None => json!([]),
+    });
     let building_unlocks = sqlx::query_as::<_, Unlock>(
         "SELECT b.id, 1 AS unlocked FROM buildings b LEFT JOIN user_building_unlocks u ON u.building_id = b.id AND u.user_id = ? WHERE COALESCE(u.unlocked, b.unlocked) != 0",
     )
@@ -273,6 +286,7 @@ pub async fn backup_get(AuthUser(user): AuthUser, State(s): State<AppState>) -> 
         version: 1,
         plans,
         manual_plans,
+        manual_templates,
         building_unlocks,
         blueprint_unlocks,
         map,
@@ -299,6 +313,11 @@ pub async fn backup_put(
             .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid plan data".into()))?;
     }
     validate_map(&backup.map)?;
+    if let Some(templates) = &backup.manual_templates {
+        if !templates.is_array() || templates.to_string().len() > MAX_PLAN_BYTES {
+            return Err((StatusCode::BAD_REQUEST, "Invalid manual templates".into()));
+        }
+    }
     let mut tx = s.pool.begin().await.map_err(err)?;
     for table in [
         "plans",
@@ -339,6 +358,10 @@ pub async fn backup_put(
             .await
             .map_err(err)?;
         }
+    }
+    if let Some(templates) = &backup.manual_templates {
+        sqlx::query("INSERT INTO settings (user_id, key, value) VALUES (?, 'manualTemplates', ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value")
+            .bind(user.id).bind(templates.to_string()).execute(&mut *tx).await.map_err(err)?;
     }
     for (table, column, unlocks) in [
         (
@@ -429,15 +452,20 @@ mod tests {
             pool: pool.clone(),
             auth,
         };
-        settings_put(user(1), State(state.clone()), Json(json!({"language": "de"})))
-            .await
-            .unwrap();
+        settings_put(
+            user(1),
+            State(state.clone()),
+            Json(json!({"language": "de", "manualTemplates": [{"name": "mine"}]})),
+        )
+        .await
+        .unwrap();
         let Json(settings) = settings_get(user(1), State(state.clone())).await.unwrap();
         assert_eq!(settings["language"], "de");
         let Json(other_settings) = settings_get(user(2), State(state.clone())).await.unwrap();
         assert!(other_settings.get("language").is_none());
         let Json(mut backup) = backup_get(user(1), State(state.clone())).await.unwrap();
         assert_eq!(backup.plans.len(), 1);
+        assert_eq!(backup.manual_templates.as_ref().unwrap()[0]["name"], "mine");
         assert_eq!(backup.map["test"], 1);
         assert_eq!(backup.building_unlocks.len(), 1);
         assert_eq!(backup.blueprint_unlocks.len(), 1);
@@ -454,12 +482,24 @@ mod tests {
                 .await
                 .is_err()
         );
-        let Json(unchanged) = backup_get(user(1), State(state.clone())).await.unwrap();
+        let Json(mut unchanged) = backup_get(user(1), State(state.clone())).await.unwrap();
         assert_eq!(unchanged.plans[0].name, "mine");
         assert_eq!(unchanged.map["test"], 1);
+        unchanged.manual_templates = Some(json!([{"name": "restored"}]));
         backup_put(user(1), State(state.clone()), Json(unchanged))
             .await
             .unwrap();
+        let Json(mut old_backup) = backup_get(user(1), State(state.clone())).await.unwrap();
+        assert_eq!(
+            old_backup.manual_templates.as_ref().unwrap()[0]["name"],
+            "restored"
+        );
+        old_backup.manual_templates = None;
+        backup_put(user(1), State(state.clone()), Json(old_backup))
+            .await
+            .unwrap();
+        let Json(settings) = settings_get(user(1), State(state.clone())).await.unwrap();
+        assert_eq!(settings["manualTemplates"][0]["name"], "restored");
         let locked: i64 = sqlx::query_scalar(
             "SELECT unlocked FROM user_building_unlocks WHERE user_id = 1 AND building_id = 2",
         )
@@ -479,5 +519,6 @@ mod tests {
         let Json(other) = backup_get(user(2), State(state)).await.unwrap();
         assert_eq!(other.plans[0].name, "other");
         assert_eq!(other.map["test"], 2);
+        assert_eq!(other.manual_templates.unwrap(), json!([]));
     }
 }

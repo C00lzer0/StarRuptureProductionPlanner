@@ -22,7 +22,7 @@ const parsePorts = (json) => {
   } catch { return null; }
 };
 
-const db = { items: [], buildings: [], blueprints: [], plans: [], manualPlans: [] };
+const db = { items: [], buildings: [], blueprints: [], plans: [], manualPlans: [], manualTemplates: [] };
 const tableHeaderObservers = new WeakMap();
 // Authentication status (from /api/me); without login configuration, the local user is an admin
 const auth = { enabled: false, user: null };
@@ -63,10 +63,12 @@ function toast(msg, ok = false) {
 
 async function loadAll() {
   const own = (path) => (auth.user ? api("GET", path) : []);
-  let imageFiles;
-  [db.items, db.buildings, db.blueprints, db.plans, imageFiles, db.manualPlans] = await Promise.all([
-    api("GET", "/items"), api("GET", "/buildings"), api("GET", "/blueprints"), own("/plans"), api("GET", "/images"), own("/manual-plans"),
+  let imageFiles, settings;
+  [db.items, db.buildings, db.blueprints, db.plans, imageFiles, db.manualPlans, settings] = await Promise.all([
+    api("GET", "/items"), api("GET", "/buildings"), api("GET", "/blueprints"), own("/plans"), api("GET", "/images"), own("/manual-plans"), own("/settings"),
   ]);
+  if (settings?.manualTemplates !== undefined && !Array.isArray(settings.manualTemplates)) throw new Error(t("manual.invalidTemplate"));
+  db.manualTemplates = settings?.manualTemplates ?? [];
   for (const kind of ["items", "buildings"]) {
     imageIndex[kind] = new Map((imageFiles[kind] ?? []).map((f) => [f.replace(/\.[^.]+$/, "").toLowerCase(), f]));
   }

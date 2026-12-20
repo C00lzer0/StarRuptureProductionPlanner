@@ -146,10 +146,11 @@ test("offline item data includes the default stack size", async () => {
   const db = new SQL.Database();
   db.run(offline.SCHEMA);
   db.run(readFileSync(join(__dirname, "..", "seed.sql"), "utf8"));
+  db.run("INSERT INTO items (name) VALUES ('Default stack size test')");
   offline.setDb(db);
   const items = offline.route("GET", "/items");
   assert.ok(items.length > 0);
-  assert.ok(items.every((item) => item.stack_size === 100));
+  assert.equal(items.find((item) => item.name === "Default stack size test").stack_size, 100);
   db.close();
 });
 
@@ -167,11 +168,16 @@ test("offline backups preserve fixed definitions and lock omitted unlocks", asyn
   offline.setDb(db);
   const original = db.exec("SELECT id, data FROM map_fixed_markers LIMIT 1")[0].values[0];
   const backup = offline.route("GET", "/backup");
+  backup.manual_templates = [{ name: "Template", nodes: [], links: [] }];
   assert.ok(backup.map.markers.every((m) => m.kind !== "fixed" || Object.keys(m).sort().join() === "done,id,kind"));
   backup.map.markers = [{ id: original[0], kind: "fixed", done: true, title: "tampered" }];
   backup.building_unlocks = [];
   backup.blueprint_unlocks = [];
   offline.route("PUT", "/backup", backup);
+  assert.equal(offline.route("GET", "/backup").manual_templates[0].name, "Template");
+  delete backup.manual_templates;
+  offline.route("PUT", "/backup", backup);
+  assert.equal(offline.route("GET", "/backup").manual_templates[0].name, "Template");
   assert.equal(db.exec("SELECT data FROM map_fixed_markers WHERE id = ?", [original[0]])[0].values[0][0], original[1]);
   assert.equal(db.exec("SELECT count(*) FROM user_building_unlocks WHERE user_id = 1 AND unlocked != 0")[0].values[0][0], 0);
   assert.equal(db.exec("SELECT count(*) FROM user_blueprint_unlocks WHERE user_id = 1 AND unlocked != 0")[0].values[0][0], 0);
