@@ -3,7 +3,7 @@
 // 1 grid cell = 1 building unit (e.g., 6*8 = 6x8 cells); CELL = pixels per cell at zoom level 1.
 // Entrances are always located along the top edge of the building, and the exit along the bottom edge; rotation affects both accordingly.
 const CELL = 40, STORE_KEY = "manualPlan.v1";
-const mp = { nodes: [], links: [], rail: 120, view: { x: 40, y: 40, k: 1 }, grid: "lines", nextId: 1, sel: null, place: null, drag: null, pending: null, mouse: { x: 0, y: 0 }, planId: null, planName: "", owner: "" };
+const mp = { nodes: [], links: [], rail: 120, view: { x: 40, y: 40, k: 1 }, grid: "lines", snap: true, edgeStyle: "bezier", nextId: 1, sel: null, place: null, drag: null, pending: null, mouse: { x: 0, y: 0 }, planId: null, planName: "", owner: "" };
 const mpPicker = { category: "", search: "" };
 const mpCategories = [...BUILDING_CATEGORIES, "other"];
 
@@ -92,7 +92,7 @@ function mpValidTemplate(template) {
   const ids = new Set();
   for (const n of template.nodes) {
     if (!n || typeof n !== "object" || !Number.isSafeInteger(n.id) || ids.has(n.id) || !buildingById(n.bid) ||
-        ![n.x, n.y, n.w, n.h, n.rot].every(Number.isSafeInteger) || n.rot < 0 || n.rot > 3 || n.w <= 0 || n.h <= 0 ||
+        ![n.x, n.y].every(Number.isFinite) || ![n.w, n.h, n.rot].every(Number.isSafeInteger) || n.rot < 0 || n.rot > 3 || n.w <= 0 || n.h <= 0 ||
         (n.bp != null && !mpBps(n.bid).some((bp) => bp.id === n.bp))) return false;
     ids.add(n.id);
   }
@@ -352,14 +352,20 @@ function mpComputeNetwork() {
 }
 const mpLoads = () => mpNetwork().loads;
 
-function mpOverlaps(n, ignoreId) {
+function mpNodesOverlap(n, o) {
   const [w, h] = mpDims(n);
+  const [ow, oh] = mpDims(o), epsilon = 1e-9;
+  return n.x < o.x + ow - epsilon && o.x < n.x + w - epsilon && n.y < o.y + oh - epsilon && o.y < n.y + h - epsilon;
+}
+
+function mpOverlaps(n, ignoreId) {
   return mp.nodes.some((o) => {
     if (o.id === ignoreId) return false;
-    const [ow, oh] = mpDims(o);
-    return n.x < o.x + ow && o.x < n.x + w && n.y < o.y + oh && o.y < n.y + h;
+    return mpNodesOverlap(n, o);
   });
 }
+
+const mpSnap = (value) => mp.snap ? Math.round(value) : value;
 
 function mpToWorld(e) {
   const r = $("#m-svg").getBoundingClientRect();
@@ -372,8 +378,8 @@ function mpGhost() {
   const [w, h] = sizesOf(b)[mp.place.size] ?? [1, 1];
   const n = { id: 0, bid: b.id, bp: mp.place.bp ?? mpDefaultBp(b.id), w, h, rot: mp.place.rot, x: 0, y: 0 };
   const [dw, dh] = mpDims(n);
-  n.x = Math.round(mp.mouse.x - dw / 2);
-  n.y = Math.round(mp.mouse.y - dh / 2);
+  n.x = mpSnap(mp.mouse.x - dw / 2);
+  n.y = mpSnap(mp.mouse.y - dh / 2);
   return n;
 }
 
@@ -382,17 +388,13 @@ function mpTemplateGhosts() {
   if (!template) return [];
   const maxX = Math.max(...template.nodes.map((n) => n.x + mpDims(n)[0]));
   const maxY = Math.max(...template.nodes.map((n) => n.y + mpDims(n)[1]));
-  const x = Math.round(mp.mouse.x - maxX / 2), y = Math.round(mp.mouse.y - maxY / 2);
+  const x = mpSnap(mp.mouse.x - maxX / 2), y = mpSnap(mp.mouse.y - maxY / 2);
   return template.nodes.map((n) => ({ ...n, x: n.x + x, y: n.y + y }));
 }
 
 function mpInsertTemplate(ghosts) {
   const overlap = ghosts.some((n, i) => {
-    const [w, h] = mpDims(n);
-    return mpOverlaps(n) || ghosts.slice(i + 1).some((other) => {
-      const [ow, oh] = mpDims(other);
-      return n.x < other.x + ow && other.x < n.x + w && n.y < other.y + oh && other.y < n.y + h;
-    });
+    return mpOverlaps(n) || ghosts.slice(i + 1).some((other) => mpNodesOverlap(n, other));
   });
   if (overlap) { toast(t("manual.overlap")); return false; }
   let nextId = mp.nextId;
@@ -419,11 +421,62 @@ function mpInsertTemplate(ghosts) {
   return true;
 }
 
-function mpPath(a, b) {
+function mpRouteGraph(nodes, pairs) {
+  const obstacles = nodes.map((n) => {
+    const [w, h] = mpDims(n);
+    return { left: n.x * CELL - 8, right: (n.x + w) * CELL + 8, top: n.y * CELL - 8, bottom: (n.y + h) * CELL + 8 };
+  });
+  const ends = pairs.flat().map((p) => ({ x: p.x * CELL - p.nx * 16, y: p.y * CELL - p.ny * 16 }));
+  return makeRouteGraph([...obstacles.flatMap((o) => [o.left, o.right]), ...ends.map((p) => p.x)],
+    [...obstacles.flatMap((o) => [o.top, o.bottom]), ...ends.map((p) => p.y)], obstacles);
+}
+
+function mpLine(a, b, graph) {
   const d = 60 / CELL * 1;
   const c1 = [a.x - a.nx * d, a.y - a.ny * d], c2 = [b.x - b.nx * d, b.y - b.ny * d];
   const P = (p) => `${p[0] * CELL},${p[1] * CELL}`;
-  return `M${P([a.x, a.y])} C${P(c1)} ${P(c2)} ${P([b.x, b.y])}`;
+  if (mp.edgeStyle === "bezier") {
+    const dx = b.x - a.x || (b.y === a.y ? -a.nx : 0), dy = b.y - a.y || (b.x === a.x ? -a.ny : 0);
+    return { d: `M${P([a.x, a.y])} C${P(c1)} ${P(c2)} ${P([b.x, b.y])}`,
+      x: ((a.x + b.x) / 2 - (a.nx + b.nx) * d * 3 / 8) * CELL,
+      y: ((a.y + b.y) / 2 - (a.ny + b.ny) * d * 3 / 8) * CELL,
+      angle: Math.atan2(dy, dx) * 180 / Math.PI };
+  }
+  const start = { x: a.x * CELL, y: a.y * CELL }, end = { x: b.x * CELL, y: b.y * CELL };
+  const from = { x: start.x - a.nx * 16, y: start.y - a.ny * 16 };
+  const to = { x: end.x - b.nx * 16, y: end.y - b.ny * 16 };
+  let middle;
+  if (mp.edgeStyle === "auto") middle = routeGraphPath(graph, from, to);
+  else if (a.nx && b.nx) {
+    const x = (from.x + to.x) / 2;
+    middle = [from, { x, y: from.y }, { x, y: to.y }, to];
+  } else if (a.ny && b.ny) {
+    const y = (from.y + to.y) / 2;
+    middle = [from, { x: from.x, y }, { x: to.x, y }, to];
+  } else middle = [from, a.nx ? { x: to.x, y: from.y } : { x: from.x, y: to.y }, to];
+  const points = [start, ...middle, end].filter((p, i, all) => !i || p.x !== all[i - 1].x || p.y !== all[i - 1].y);
+  let path = `M${start.x},${start.y}`, cursor = start, longest = 0, label = { x: start.x, y: start.y, angle: 0 };
+  const lineTo = (p) => {
+    const length = Math.hypot(p.x - cursor.x, p.y - cursor.y);
+    if (length > longest) {
+      longest = length;
+      label = { x: (cursor.x + p.x) / 2, y: (cursor.y + p.y) / 2, angle: Math.atan2(p.y - cursor.y, p.x - cursor.x) * 180 / Math.PI };
+    }
+    path += ` L${p.x},${p.y}`;
+    cursor = p;
+  };
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1], point = points[i], next = points[i + 1];
+    if (mp.edgeStyle === "orthogonal") { lineTo(point); continue; }
+    const radius = Math.min(mp.edgeStyle === "auto" ? 8 : 12, Math.hypot(point.x - prev.x, point.y - prev.y) / 2, Math.hypot(next.x - point.x, next.y - point.y) / 2);
+    const before = { x: point.x + Math.sign(prev.x - point.x) * radius, y: point.y + Math.sign(prev.y - point.y) * radius };
+    const after = { x: point.x + Math.sign(next.x - point.x) * radius, y: point.y + Math.sign(next.y - point.y) * radius };
+    lineTo(before);
+    path += mp.edgeStyle === "auto" ? ` L${after.x},${after.y}` : ` Q${point.x},${point.y} ${after.x},${after.y}`;
+    cursor = after;
+  }
+  lineTo(end);
+  return { d: path, ...label, length: longest };
 }
 
 function mpNodeSvg(n, ghost, bad, network) {
@@ -494,40 +547,36 @@ function mpRender() {
   let s = `<defs>${gridSvg("m", CELL, v, mp.grid)}</defs>
     <rect width="100%" height="100%" fill="url(#m-grid)"/><rect width="100%" height="100%" fill="url(#m-grid5)"/>
     <g transform="translate(${v.x} ${v.y}) scale(${v.k})">`;
-  const network = mpNetwork();
-  for (const l of mp.links) {
-    const [a, b] = mpEnds(l);
-    if (!a || !b) continue;
+  const network = mpNetwork(), ghosts = mpTemplateGhosts();
+  const links = mp.links.map((link) => ({ link, ends: mpEnds(link) })).filter(({ ends: [a, b] }) => a && b);
+  const previews = ghosts.length ? mp.place.template.links.map((l) => {
+    const from = ghosts.find((n) => n.id === l.from), to = ghosts.find((n) => n.id === l.to);
+    const a = from && mpPorts(from).find((p) => p.kind === (l.fromKind ?? "out") && p.idx === (l.fromIdx ?? 0));
+    const b = to && mpPorts(to).find((p) => p.kind === (l.toKind ?? "in") && p.idx === (l.toIdx ?? l.idx ?? 0));
+    return [a, b];
+  }).filter(([a, b]) => a && b) : [];
+  const pending = mp.drag?.type === "connect" ? mp.drag.port : mp.pending;
+  const pendingEnds = pending ? [pending, { x: mp.mouse.x, y: mp.mouse.y, nx: -pending.nx, ny: -pending.ny }] : null;
+  const pairs = [...links.map(({ ends }) => ends), ...previews, ...(pendingEnds ? [pendingEnds] : [])];
+  const graph = mp.edgeStyle === "auto" && pairs.length ? mpRouteGraph([...mp.nodes, ...ghosts], pairs) : null;
+  for (const { link: l, ends: [a, b] } of links) {
     const sel = mp.sel?.type === "l" && mp.sel.id === l.id;
     const speed = mpRail(l), load = network.loads.get(l.id) ?? 0;
-    const d = 60 / CELL;
-    const x = (a.x + b.x) / 2 - (a.nx + b.nx) * d * 3 / 8;
-    const y = (a.y + b.y) / 2 - (a.ny + b.ny) * d * 3 / 8;
-    const dx = b.x - a.x || (b.y === a.y ? -a.nx : 0);
-    const dy = b.y - a.y || (b.x === a.x ? -a.ny : 0);
-    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const geometry = mpLine(a, b, graph);
     const count = speed === 480 ? 3 : speed === 240 ? 2 : 1;
-    const scale = Math.min(1, Math.max(0.3, Math.hypot(b.x - a.x, b.y - a.y) * CELL * 0.7 / (count * 10)));
+    const length = geometry.length ?? Math.hypot(b.x - a.x, b.y - a.y) * CELL;
+    const scale = Math.min(1, Math.max(0.3, length * 0.7 / (count * 10)));
     const bad = load > speed + 1e-9 || network.shortage.has(l.id);
     const title = t("manual.load", { load: fmt(load), speed: fmt(speed) }) + (network.shortage.has(l.id) ? ` · ${t("manual.shortage")}` : "");
-    s += `<path class="mlink-hit" data-link="${l.id}" d="${mpPath(a, b)}"><title>${esc(title)}</title></path><path class="mlink${sel ? " sel" : ""}${bad ? " overloaded" : ""}" d="${mpPath(a, b)}"/>
-      <text class="mlink-label${bad ? " overloaded" : ""}" data-link="${l.id}" transform="translate(${x * CELL} ${y * CELL}) rotate(${angle}) scale(${scale})"><title>${esc(title)}</title>${"&gt;".repeat(count)}</text>`;
+    s += `<path class="mlink-hit" data-link="${l.id}" d="${geometry.d}"><title>${esc(title)}</title></path><path class="mlink${sel ? " sel" : ""}${bad ? " overloaded" : ""}" d="${geometry.d}"/>
+      <text class="mlink-label${bad ? " overloaded" : ""}" data-link="${l.id}" transform="translate(${geometry.x} ${geometry.y}) rotate(${geometry.angle}) scale(${scale})"><title>${esc(title)}</title>${"&gt;".repeat(count)}</text>`;
   }
   for (const n of mp.nodes) s += mpNodeSvg(n, false, false, network);
   const g = mpGhost();
   if (g) s += mpNodeSvg(g, true, mpOverlaps(g));
-  const ghosts = mpTemplateGhosts();
-  if (ghosts.length) for (const l of mp.place.template.links) {
-    const from = ghosts.find((n) => n.id === l.from), to = ghosts.find((n) => n.id === l.to);
-    const a = from && mpPorts(from).find((p) => p.kind === (l.fromKind ?? "out") && p.idx === (l.fromIdx ?? 0));
-    const b = to && mpPorts(to).find((p) => p.kind === (l.toKind ?? "in") && p.idx === (l.toIdx ?? l.idx ?? 0));
-    if (a && b) s += `<path class="mlink pending" d="${mpPath(a, b)}"/>`;
-  }
+  for (const [a, b] of previews) s += `<path class="mlink pending" d="${mpLine(a, b, graph).d}"/>`;
   for (const n of ghosts) s += mpNodeSvg(n, true, mpOverlaps(n));
-  if (mp.drag?.type === "connect" || mp.pending) {
-    const a = mp.drag?.type === "connect" ? mp.drag.port : mp.pending;
-    s += `<path class="mlink pending" d="${mpPath(a, { x: mp.mouse.x, y: mp.mouse.y, nx: -a.nx, ny: -a.ny })}"/>`;
-  }
+  if (pendingEnds) s += `<path class="mlink pending" d="${mpLine(...pendingEnds, graph).d}"/>`;
   if (mp.drag?.type === "select") {
     const { start } = mp.drag;
     const x = Math.min(start.x, mp.mouse.x), y = Math.min(start.y, mp.mouse.y);
@@ -744,7 +793,8 @@ function mpInit() {
       mp.view.x = d.vx + e.clientX - d.sx;
       mp.view.y = d.vy + e.clientY - d.sy;
     } else if (d?.type === "move") {
-      const dx = Math.round(mp.mouse.x - d.start.x), dy = Math.round(mp.mouse.y - d.start.y);
+      const dx = mpSnap(d.from[0].x + mp.mouse.x - d.start.x) - d.from[0].x;
+      const dy = mpSnap(d.from[0].y + mp.mouse.y - d.start.y) - d.from[0].y;
       for (const pos of d.from) { const n = mpNode(pos.id); n.x = pos.x + dx; n.y = pos.y + dy; }
       d.bad = d.from.some((pos) => mpOverlaps(mpNode(pos.id), pos.id));
     }
@@ -857,6 +907,8 @@ function mpInit() {
   $("#m-delplan").onclick = mpDeletePlan;
   $("#m-new").onclick = mpNewPlan;
   $("#m-grid-style").onchange = (e) => { mp.grid = e.target.value; mpRender(); };
+  $("#m-grid-snap").onchange = (e) => { mp.snap = e.target.checked; mpRender(); };
+  $("#m-edge-style").onchange = (e) => { mp.edgeStyle = e.target.value; mpRender(); };
   $("#m-center").onclick = () => { mp.view = { x: 40, y: 40, k: 1 }; mpSave(); mpRender(); };
   $("#m-clear").onclick = () => {
     if (!confirm(t("manual.clearConfirm"))) return;

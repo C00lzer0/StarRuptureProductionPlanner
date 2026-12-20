@@ -99,7 +99,14 @@
       <button id="m-reverse" type="button" data-i18n="manual.reverse"></button>
       <button id="m-del" type="button" class="danger" data-i18n="manual.delete"></button>
       <span class="sep"></span>
+      <label><span data-i18n="planner.edgeStyle"></span> <select id="m-edge-style">
+        <option value="bezier" data-i18n="planner.edgeBezier" selected></option>
+        <option value="orthogonal" data-i18n="planner.edgeOrthogonal"></option>
+        <option value="orthogonal-curved" data-i18n="planner.edgeOrthogonalCurved"></option>
+        <option value="auto" data-i18n="planner.edgeAuto"></option>
+      </select></label>
       <label><span data-i18n="planner.grid"></span> <select id="m-grid-style"><option value="lines" data-i18n="planner.gridLines"></option><option value="dots" data-i18n="planner.gridDots"></option></select></label>
+      <label><input id="m-grid-snap" type="checkbox" checked> <span data-i18n="planner.gridSnap"></span></label>
       <button id="m-center" type="button" data-i18n="manual.reset"></button>
       <button id="m-clear" type="button" class="danger" data-i18n="manual.clear"></button>
     </div>

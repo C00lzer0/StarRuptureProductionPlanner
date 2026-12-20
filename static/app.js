@@ -221,35 +221,34 @@ function pInputPorts() {
   return ports;
 }
 
-function pAutoRoute(start, end) {
-  if (!pv.geo.routeGraph) {
-    const positions = [...pv.geo.pos.values()];
-    const obstacles = positions.map((p) => ({ left: p.x - 12, right: p.x + NW + 12, top: p.y - 12, bottom: p.y + NH + 12 }));
-    const ports = [...pInputPorts().values()];
-    const xs = [...new Set([...positions.flatMap((p) => [p.x - 18, p.x + NW + 16, p.x - 12, p.x + NW + 12]), ...ports.map((p) => p.approach)])].sort((a, b) => a - b);
-    const ys = [...new Set([...positions.flatMap((p) => [p.y + NH / 2, p.y - 12, p.y + NH + 12]), ...ports.map((p) => p.y)])].sort((a, b) => a - b);
-    const inside = (x, y) => obstacles.some((o) => x > o.left && x < o.right && y > o.top && y < o.bottom);
-    const clear = (a, b) => obstacles.every((o) => a.y === b.y
-      ? a.y <= o.top || a.y >= o.bottom || Math.max(Math.min(a.x, b.x), o.left) >= Math.min(Math.max(a.x, b.x), o.right)
-      : a.x <= o.left || a.x >= o.right || Math.max(Math.min(a.y, b.y), o.top) >= Math.min(Math.max(a.y, b.y), o.bottom));
-    const points = [], indices = new Map();
-    for (const x of xs) for (const y of ys) {
-      if (inside(x, y)) continue;
-      indices.set(`${x},${y}`, points.length);
-      points.push({ x, y, links: [] });
-    }
-    const connect = (a, b) => {
-      const ai = indices.get(`${a.x},${a.y}`), bi = indices.get(`${b.x},${b.y}`);
-      if (ai == null || bi == null || !clear(a, b)) return;
-      const cost = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-      points[ai].links.push([bi, cost]);
-      points[bi].links.push([ai, cost]);
-    };
-    for (const x of xs) for (let i = 1; i < ys.length; i++) connect({ x, y: ys[i - 1] }, { x, y: ys[i] });
-    for (const y of ys) for (let i = 1; i < xs.length; i++) connect({ x: xs[i - 1], y }, { x: xs[i], y });
-    pv.geo.routeGraph = { points, indices };
+// Shared by the automatic and manual planners.
+function makeRouteGraph(xs, ys, obstacles) {
+  xs = [...new Set(xs)].sort((a, b) => a - b);
+  ys = [...new Set(ys)].sort((a, b) => a - b);
+  const inside = (x, y) => obstacles.some((o) => x > o.left && x < o.right && y > o.top && y < o.bottom);
+  const clear = (a, b) => obstacles.every((o) => a.y === b.y
+    ? a.y <= o.top || a.y >= o.bottom || Math.max(Math.min(a.x, b.x), o.left) >= Math.min(Math.max(a.x, b.x), o.right)
+    : a.x <= o.left || a.x >= o.right || Math.max(Math.min(a.y, b.y), o.top) >= Math.min(Math.max(a.y, b.y), o.bottom));
+  const points = [], indices = new Map();
+  for (const x of xs) for (const y of ys) {
+    if (inside(x, y)) continue;
+    indices.set(`${x},${y}`, points.length);
+    points.push({ x, y, links: [] });
   }
-  const { points, indices } = pv.geo.routeGraph;
+  const connect = (a, b) => {
+    const ai = indices.get(`${a.x},${a.y}`), bi = indices.get(`${b.x},${b.y}`);
+    if (ai == null || bi == null || !clear(a, b)) return;
+    const cost = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    points[ai].links.push([bi, cost]);
+    points[bi].links.push([ai, cost]);
+  };
+  for (const x of xs) for (let i = 1; i < ys.length; i++) connect({ x, y: ys[i - 1] }, { x, y: ys[i] });
+  for (const y of ys) for (let i = 1; i < xs.length; i++) connect({ x: xs[i - 1], y }, { x: xs[i], y });
+  return { points, indices };
+}
+
+function routeGraphPath(graph, start, end) {
+  const { points, indices } = graph;
   const from = indices.get(`${start.x},${start.y}`), to = indices.get(`${end.x},${end.y}`);
   if (from == null || to == null) return [start, { x: (start.x + end.x) / 2, y: start.y }, { x: (start.x + end.x) / 2, y: end.y }, end];
   const distances = points.map(() => Infinity), previous = points.map(() => -1), queue = [];
@@ -302,6 +301,18 @@ function pAutoRoute(start, end) {
   route.reverse();
   return route.filter((p, i) => i === 0 || i === route.length - 1
     || (p.x - route[i - 1].x) * (route[i + 1].y - p.y) !== (p.y - route[i - 1].y) * (route[i + 1].x - p.x));
+}
+
+function pAutoRoute(start, end) {
+  if (!pv.geo.routeGraph) {
+    const positions = [...pv.geo.pos.values()];
+    const obstacles = positions.map((p) => ({ left: p.x - 12, right: p.x + NW + 12, top: p.y - 12, bottom: p.y + NH + 12 }));
+    const ports = [...pInputPorts().values()];
+    const xs = [...positions.flatMap((p) => [p.x - 18, p.x + NW + 16, p.x - 12, p.x + NW + 12]), ...ports.map((p) => p.approach)];
+    const ys = [...positions.flatMap((p) => [p.y + NH / 2, p.y - 12, p.y + NH + 12]), ...ports.map((p) => p.y)];
+    pv.geo.routeGraph = makeRouteGraph(xs, ys, obstacles);
+  }
+  return routeGraphPath(pv.geo.routeGraph, start, end);
 }
 
 function pEdgeGeom(e) {

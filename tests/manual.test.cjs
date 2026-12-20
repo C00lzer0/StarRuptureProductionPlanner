@@ -5,6 +5,8 @@ const { runInNewContext } = require("node:vm");
 const { join } = require("node:path");
 
 const source = readFileSync(join(__dirname, "..", "static", "manual.js"), "utf8").replace(/mpInit\(\);\s*$/, "");
+const app = readFileSync(join(__dirname, "..", "static", "app.js"), "utf8");
+const routing = app.slice(app.indexOf("function makeRouteGraph("), app.indexOf("function pAutoRoute("));
 
 function planner() {
   const controls = new Map(), messages = [], handlers = {}, windowHandlers = {}, docHandlers = {}, writes = [];
@@ -27,12 +29,13 @@ function planner() {
       { id: 5, building_id: 1, output_item_id: 5, output_amount: 10, inputs: [{ item_id: 3, amount: 10 }] },
     ],
   };
-  const api = runInNewContext(`${source}
+  const api = runInNewContext(`${routing}\n${source}
     const render = mpRender;
     mpSave = () => {};
     mpRender = () => {};
     mpToolbar = () => {};
-    ({ mp, mpPorts, mpPort, mpTryConnect, mpReverse, mpFixLinks, mpLoads, mpNetwork, mpPlanData, mpSetNodes, mpTemplateData, mpSaveTemplate, mpPlaceTemplate, mpTemplateGhosts, mpInsertTemplate, mpChangeRail, mpInit, render, renderBuildingPicker })`, {
+    renderManual = () => {};
+    ({ mp, mpPorts, mpPort, mpTryConnect, mpReverse, mpFixLinks, mpLoads, mpNetwork, mpPlanData, mpLoadPlan, mpSetNodes, mpGhost, mpLine, mpRouteGraph, mpValidTemplate, mpTemplateData, mpSaveTemplate, mpPlaceTemplate, mpTemplateGhosts, mpInsertTemplate, mpChangeRail, mpInit, render, renderBuildingPicker })`, {
     db,
     auth: { user: { login: "local" } },
     BUILDING_CATEGORIES: ["processing", "extraction", "transport"],
@@ -316,4 +319,142 @@ test("rectangle and control selections move together and roll back on collision"
   p.docHandlers.keydown({ key: "Escape", target: { tagName: "DIV" }, preventDefault() {} });
   assert.equal(p.mp.nodes[0].x, 1);
   assert.equal(p.mp.nodes[1].x, 4);
+});
+
+test("manual routing styles follow rotated ports and keep hit paths and previews in sync", () => {
+  const p = planner();
+  p.mpInit();
+  p.mp.nodes = [{ ...p.node(1, 5, null, 0), rot: 1 }, p.node(2, 5, null, 6, 4)];
+  p.connect(1, "top", 0, 2, "left", 0);
+  const link = p.mp.links[0], a = p.mpPort(1, "top", 0), b = p.mpPort(2, "left", 0);
+  assert.equal(p.mp.edgeStyle, "bezier");
+  assert.match(p.mpLine(a, b).d, / C/);
+  for (const style of ["orthogonal", "orthogonal-curved", "auto"]) {
+    p.controls.get("#m-edge-style").onchange({ target: { value: style } });
+    const graph = style === "auto" ? p.mpRouteGraph(p.mp.nodes, [[a, b]]) : null;
+    const line = p.mpLine(a, b, graph);
+    assert.match(line.d, new RegExp(`^M${a.x * 40},${a.y * 40} L`));
+    assert.match(line.d, new RegExp(`L${b.x * 40},${b.y * 40}$`));
+    assert.equal(line.d.includes(" Q"), style === "orthogonal-curved");
+    p.mp.pending = a;
+    p.mp.mouse = { x: 12, y: 8 };
+    p.render();
+    const svg = p.controls.get("#m-svg").innerHTML;
+    assert.ok(svg.includes(`class="mlink-hit" data-link="${link.id}" d="${line.d}"`));
+    assert.ok(svg.includes(`d="${line.d}"/>`));
+    assert.match(svg, /class="mlink pending" d="M[^"]+ L/);
+    assert.ok(svg.includes(`translate(${line.x} ${line.y}) rotate(${line.angle})`));
+  }
+});
+
+test("automatic manual routes avoid obstacles and reroute when obstacles move", () => {
+  const p = planner();
+  p.mp.nodes = [p.node(1, 5, null, 0), p.node(2, 5, null, 8), p.node(3, 5, null, 4)];
+  const a = p.mpPort(1, "right", 0), b = p.mpPort(2, "left", 0);
+  p.mp.edgeStyle = "auto";
+  const route = () => p.mpLine(a, b, p.mpRouteGraph(p.mp.nodes, [[a, b]]));
+  const first = route();
+  const points = [...first.d.matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  assert.ok(points.some((point) => point.y <= -8 || point.y >= 88));
+  for (let i = 1; i < points.length; i++) {
+    const start = points[i - 1], end = points[i];
+    for (let step = 0; step <= 100; step++) {
+      const x = start.x + (end.x - start.x) * step / 100, y = start.y + (end.y - start.y) * step / 100;
+      assert.ok(!(x > 160 && x < 240 && y > 0 && y < 80), "route crosses the obstacle");
+    }
+  }
+  assert.ok(points.some((point, i) => i && Math.abs(first.x - (point.x + points[i - 1].x) / 2) < 1e-9 &&
+    Math.abs(first.y - (point.y + points[i - 1].y) / 2) < 1e-9 &&
+    first.angle === Math.atan2(point.y - points[i - 1].y, point.x - points[i - 1].x) * 180 / Math.PI));
+  p.mp.nodes[2].y = 5;
+  assert.notEqual(route().d, first.d);
+});
+
+test("short non-bezier connections show direction along the route after reversal", () => {
+  const p = planner();
+  p.mp.nodes = [p.node(1, 5, null, 0), p.node(2, 5, null, 3)];
+  p.mp.rail = 480;
+  p.connect(1, "right", 0, 2, "left", 0);
+  for (const style of ["orthogonal", "orthogonal-curved", "auto"]) {
+    p.mp.edgeStyle = style;
+    p.render();
+    assert.match(p.controls.get("#m-svg").innerHTML, /rotate\(0\) scale\(0\.[0-9]+\)/);
+    p.mp.sel = { type: "l", id: p.mp.links[0].id };
+    p.mpReverse();
+    p.render();
+    assert.match(p.controls.get("#m-svg").innerHTML, /rotate\(180\) scale\(0\.[0-9]+\)/);
+    p.mpReverse();
+  }
+});
+
+test("snap toggle controls placement and group movement without changing relative positions", () => {
+  const p = planner();
+  p.mpInit();
+  p.mp.place = { bid: 5, size: 0, rot: 0 };
+  p.mp.mouse = { x: 3.2, y: 4.7 };
+  assert.equal(p.mpGhost().x, 3);
+  assert.equal(p.mpGhost().y, 4);
+  p.controls.get("#m-grid-snap").onchange({ target: { checked: false } });
+  assert.equal(p.mpGhost().x, 2.7);
+  assert.equal(p.mpGhost().y, 4.2);
+  p.mp.place = null;
+  p.mp.nodes = [p.node(1, 5, null, 0), p.node(2, 5, null, 3)];
+  p.mpSetNodes([1, 2]);
+  const nodeTarget = { dataset: {}, closest: (query) => query === "[data-node]" ? { dataset: { node: "1" } } : null };
+  const event = (x, y) => ({ button: 0, clientX: 40 + x * 40, clientY: 40 + y * 40, target: nodeTarget, preventDefault() {} });
+  p.handlers.mousedown(event(1, 1));
+  p.windowHandlers.mousemove(event(1.25, 1.5));
+  p.windowHandlers.mouseup(event(1.25, 1.5));
+  assert.equal(p.mp.nodes[0].x, 0.25);
+  assert.equal(p.mp.nodes[1].x, 3.25);
+  assert.equal(p.mp.nodes[0].y, 0.5);
+  p.controls.get("#m-grid-snap").onchange({ target: { checked: true } });
+  p.handlers.mousedown(event(1.25, 1.5));
+  p.windowHandlers.mousemove(event(1.5, 1.75));
+  p.windowHandlers.mouseup(event(1.5, 1.75));
+  assert.equal(p.mp.nodes[0].x, 1);
+  assert.equal(p.mp.nodes[1].x, 4);
+  assert.equal(p.mp.nodes[0].y, 1);
+});
+
+test("fractional layouts and templates round-trip and retain their offsets", () => {
+  const p = planner();
+  p.mp.nodes = [p.node(1, 5, null, 0.25, 0.1), p.node(2, 5, null, 3.5, 0.2)];
+  p.mpSetNodes([1, 2]);
+  const saved = JSON.parse(p.mpPlanData());
+  assert.equal(saved.nodes[1].x, 3.5);
+  p.db.manualPlans = [{ id: 1, name: "fractional", data: JSON.stringify(saved) }];
+  p.controls.set("#m-saved", { value: "1" });
+  p.mp.nodes = [];
+  p.mpLoadPlan();
+  assert.equal(p.mp.nodes[0].x, 0.25);
+  assert.equal(p.mp.nodes[1].y, 0.2);
+  p.mpSetNodes([1, 2]);
+  const template = { name: "fractional", ...p.mpTemplateData() };
+  assert.equal(p.mpValidTemplate(template), true);
+  assert.equal(p.mpValidTemplate({ ...template, nodes: [{ ...template.nodes[0], x: Infinity }] }), false);
+  p.mp.place = { template };
+  p.mp.snap = false;
+  p.mp.mouse = { x: 20.25, y: 20.5 };
+  const ghosts = p.mpTemplateGhosts();
+  assert.ok(Math.abs((ghosts[1].x - ghosts[0].x) - 3.25) < 1e-9);
+  assert.notEqual(ghosts[0].x, Math.round(ghosts[0].x));
+  assert.equal(p.mpInsertTemplate(ghosts), true);
+  p.mp.snap = true;
+  const snapped = p.mpTemplateGhosts();
+  assert.equal(snapped[0].x, Math.round(snapped[0].x));
+  assert.ok(Math.abs((snapped[1].x - snapped[0].x) - 3.25) < 1e-9);
+});
+
+test("template connection previews use the selected routing style", () => {
+  const p = planner();
+  const nodes = [p.node(1, 5, null, 0), p.node(2, 5, null, 4, 3)];
+  p.mp.place = { template: { name: "pair", nodes, links: [{ from: 1, fromKind: "right", to: 2, toKind: "left" }] } };
+  p.mp.mouse = { x: 10, y: 10 };
+  for (const [style, expected] of [["bezier", / C/], ["orthogonal", / L/], ["orthogonal-curved", / Q/], ["auto", / L/]]) {
+    p.mp.edgeStyle = style;
+    p.render();
+    const path = /class="mlink pending" d="([^"]+)"/.exec(p.controls.get("#m-svg").innerHTML)?.[1];
+    assert.match(path, expected);
+  }
 });
