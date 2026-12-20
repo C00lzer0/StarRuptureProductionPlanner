@@ -15,7 +15,8 @@ const Offline = (() => {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
       icon TEXT NOT NULL DEFAULT '',
-      tier INTEGER NOT NULL DEFAULT 0
+      tier INTEGER NOT NULL DEFAULT 0,
+      stack_size INTEGER NOT NULL DEFAULT 100
     );
     CREATE TABLE buildings (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -388,7 +389,7 @@ const Offline = (() => {
 
     if (match("GET", "me")) return { auth_enabled: false, user: USER };
     if (match("POST", "logout")) return null;
-    if (match("GET", "items")) return all("SELECT id, name, icon, tier FROM items ORDER BY tier, name");
+    if (match("GET", "items")) return all("SELECT id, name, icon, tier, stack_size FROM items ORDER BY tier, name");
     if (match("GET", "buildings")) return buildingsList();
     if (match("GET", "blueprints")) return blueprintsList();
     if (match("GET", "images")) return imageFiles;

@@ -137,6 +137,22 @@ test("offline restore replaces seeded user data with saved browser data", async 
   db.close();
 });
 
+test("offline item data includes the default stack size", async () => {
+  const initSqlJs = require("../static/vendor/sql-wasm.js");
+  const SQL = await initSqlJs({ locateFile: (file) => join(__dirname, "..", "static", "vendor", file) });
+  const offlineSource = readFileSync(join(__dirname, "..", "static", "offline-api.js"), "utf8")
+    .replace("return { init, fetchApi };", "return { SCHEMA, route, setDb(value) { db = value; } };");
+  const offline = runInNewContext(`${offlineSource}\nOffline`, {});
+  const db = new SQL.Database();
+  db.run(offline.SCHEMA);
+  db.run(readFileSync(join(__dirname, "..", "seed.sql"), "utf8"));
+  offline.setDb(db);
+  const items = offline.route("GET", "/items");
+  assert.ok(items.length > 0);
+  assert.ok(items.every((item) => item.stack_size === 100));
+  db.close();
+});
+
 test("offline backups preserve fixed definitions and lock omitted unlocks", async () => {
   const initSqlJs = require("../static/vendor/sql-wasm.js");
   const SQL = await initSqlJs({ locateFile: (file) => join(__dirname, "..", "static", "vendor", file) });

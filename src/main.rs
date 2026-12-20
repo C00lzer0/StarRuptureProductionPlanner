@@ -44,6 +44,8 @@ struct Item {
     icon: String,
     #[serde(default)]
     tier: i64,
+    #[serde(default = "default_stack_size")]
+    stack_size: i64,
 }
 
 #[derive(Serialize, Deserialize, FromRow)]
@@ -125,6 +127,10 @@ fn default_unlocked() -> bool {
     true
 }
 
+fn default_stack_size() -> i64 {
+    100
+}
+
 #[derive(Serialize, Deserialize, FromRow)]
 struct Plan {
     #[serde(default)]
@@ -150,22 +156,22 @@ async fn delete_from(pool: &SqlitePool, table: &str, id: i64) -> Result<StatusCo
 }
 
 async fn items_list(State(s): State<AppState>) -> ApiResult<Vec<Item>> {
-    sqlx::query_as::<_, Item>("SELECT id, name, icon, tier FROM items ORDER BY tier, name")
-        .fetch_all(&s.pool)
-        .await
-        .map(Json)
-        .map_err(err)
+    sqlx::query_as::<_, Item>(
+        "SELECT id, name, icon, tier, stack_size FROM items ORDER BY tier, name",
+    )
+    .fetch_all(&s.pool)
+    .await
+    .map(Json)
+    .map_err(err)
 }
-async fn items_create(
-    _: Admin,
-    State(s): State<AppState>,
-    Json(n): Json<Item>,
-) -> ApiResult<Item> {
+async fn items_create(_: Admin, State(s): State<AppState>, Json(n): Json<Item>) -> ApiResult<Item> {
     validate_tier(n.tier)?;
-    let r = sqlx::query("INSERT INTO items (name, icon, tier) VALUES (?, ?, ?)")
+    validate_stack_size(n.stack_size)?;
+    let r = sqlx::query("INSERT INTO items (name, icon, tier, stack_size) VALUES (?, ?, ?, ?)")
         .bind(&n.name)
         .bind(&n.icon)
         .bind(n.tier)
+        .bind(n.stack_size)
         .execute(&s.pool)
         .await
         .map_err(err)?;
@@ -181,10 +187,12 @@ async fn items_update(
     Json(n): Json<Item>,
 ) -> ApiResult<Item> {
     validate_tier(n.tier)?;
-    sqlx::query("UPDATE items SET name = ?, icon = ?, tier = ? WHERE id = ?")
+    validate_stack_size(n.stack_size)?;
+    sqlx::query("UPDATE items SET name = ?, icon = ?, tier = ?, stack_size = ? WHERE id = ?")
         .bind(&n.name)
         .bind(&n.icon)
         .bind(n.tier)
+        .bind(n.stack_size)
         .bind(id)
         .execute(&s.pool)
         .await
@@ -350,6 +358,15 @@ fn is_valid_area(a: &str) -> bool {
 fn validate_tier(tier: i64) -> Result<(), ApiError> {
     if tier < 0 {
         return Err((StatusCode::BAD_REQUEST, "Tier must not be negative".into()));
+    }
+    Ok(())
+}
+fn validate_stack_size(stack_size: i64) -> Result<(), ApiError> {
+    if stack_size <= 0 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Stack size must be greater than zero".into(),
+        ));
     }
     Ok(())
 }
@@ -902,8 +919,9 @@ const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
-        icon TEXT NOT NULL DEFAULT ''
-        ,tier INTEGER NOT NULL DEFAULT 0
+        icon TEXT NOT NULL DEFAULT '',
+        tier INTEGER NOT NULL DEFAULT 0,
+        stack_size INTEGER NOT NULL DEFAULT 100
     )",
     "CREATE TABLE IF NOT EXISTS buildings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1058,6 +1076,12 @@ async fn main() {
             .execute(&pool)
             .await
             .expect("Migration tier");
+    }
+    if !item_cols.iter().any(|c| c == "stack_size") {
+        sqlx::query("ALTER TABLE items ADD COLUMN stack_size INTEGER NOT NULL DEFAULT 100")
+            .execute(&pool)
+            .await
+            .expect("Migration stack size");
     }
     let blueprint_cols: Vec<String> =
         sqlx::query_scalar("SELECT name FROM pragma_table_info('blueprints')")

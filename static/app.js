@@ -732,7 +732,7 @@ function renderNamed(kind) {
   const sel = (val, cur) => (val === cur ? "selected" : "");
   const controls = isB ? "" : `<label>${t("item.filter")} <input id="item-filter" value="${esc(v.filter)}"></label><label>${t("item.tier")} <select id="item-tier"><option value="">${t("item.allTiers")}</option>${[...new Set(db.items.map((i) => i.tier))].sort((a, b) => a - b).map((tier) => `<option ${sel(String(tier), v.tier)}>${tier}</option>`).join("")}</select></label><label>${t("item.sort")} <select id="item-sort"><option value="tier-name" ${sel("tier-name", v.sort)}>${t("item.sortTierName")}</option><option value="name" ${sel("name", v.sort)}>${t("item.sortName")}</option><option value="tier" ${sel("tier", v.sort)}>${t("item.sortTier")}</option></select></label>`;
   host.innerHTML = `<div class="toolbar sticky">${isAdmin() ? `<button id="add-${kind}" class="active">${t("common.add", { what })}</button>` : ""}${controls}${kind === "items" && !db.items.length && isAdmin() ? `<button id="seed">${t("named.seed")}</button>` : ""}</div>
-    <table class="sticky-head"><thead><tr><th>${t("common.icon")}</th><th>${t("common.name")}</th>${isB ? `<th>${t("named.category")}</th><th>${t("bp.status")}</th><th class="num">${t("named.powerShort")}</th><th class="num">${t("named.tempShort")}</th><th class="num">${t("named.areaShort")}</th>` : `<th class="num">${t("item.tier")}</th>`}<th></th></tr></thead><tbody id="${kind}-rows"></tbody></table>`;
+    <table class="sticky-head"><thead><tr><th>${t("common.icon")}</th><th>${t("common.name")}</th>${isB ? `<th>${t("named.category")}</th><th>${t("bp.status")}</th><th class="num">${t("named.powerShort")}</th><th class="num">${t("named.tempShort")}</th><th class="num">${t("named.areaShort")}</th>` : `<th class="num">${t("item.tier")}</th><th class="num">${t("item.stackSize")}</th>`}<th></th></tr></thead><tbody id="${kind}-rows"></tbody></table>`;
   stickTableHeader(host);
   const renderRows = () => {
     let list = [...db[kind]];
@@ -744,7 +744,7 @@ function renderNamed(kind) {
       list = list.filter((n) => (!filter || n.name.toLocaleLowerCase().includes(filter)) && (!tier || String(n.tier) === tier));
       list.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "tier" ? a.tier - b.tier : a.tier - b.tier || a.name.localeCompare(b.name));
     }
-    $("#"+kind+"-rows").innerHTML = list.map((n) => `<tr${isB ? ` class="${n.unlocked ? "bp-unlocked" : "bp-locked"}"` : ""}><td>${iconHtml(n.icon, n.name, kind)}</td><td>${esc(n.name)}</td>${isB ? `<td>${n.category ? esc(t("category." + n.category)) : "–"}${isB && n.category === "transport" ? transportInfo(n) : ""}</td><td class="status">${n.unlocked ? t("bp.unlocked") : t("bp.locked")}</td><td class="num">${powerHtml(n.power)}</td><td class="num">${n.temperature == null ? "–" : fmt(n.temperature)}</td><td class="num">${[n.build_area, n.build_area2].filter(Boolean).map(esc).join(" / ") || "–"}</td>` : `<td class="num">${n.tier}</td>`}    <td>${isB && auth.user ? `<button data-toggle="${n.id}">${t(n.unlocked ? "bp.lock" : "bp.unlock")}</button> ` : ""}${isAdmin() ? `<button data-edit="${n.id}">${t("common.edit")}</button> <button class="danger" data-del="${n.id}">${t("common.delete")}</button>` : ""}</td></tr>`).join("");
+    $("#"+kind+"-rows").innerHTML = list.map((n) => `<tr${isB ? ` class="${n.unlocked ? "bp-unlocked" : "bp-locked"}"` : ""}><td>${iconHtml(n.icon, n.name, kind)}</td><td>${esc(n.name)}</td>${isB ? `<td>${n.category ? esc(t("category." + n.category)) : "–"}${isB && n.category === "transport" ? transportInfo(n) : ""}</td><td class="status">${n.unlocked ? t("bp.unlocked") : t("bp.locked")}</td><td class="num">${powerHtml(n.power)}</td><td class="num">${n.temperature == null ? "–" : fmt(n.temperature)}</td><td class="num">${[n.build_area, n.build_area2].filter(Boolean).map(esc).join(" / ") || "–"}</td>` : `<td class="num">${n.tier}</td><td class="num">${n.stack_size ?? 100}</td>`}    <td>${isB && auth.user ? `<button data-toggle="${n.id}">${t(n.unlocked ? "bp.lock" : "bp.unlock")}</button> ` : ""}${isAdmin() ? `<button data-edit="${n.id}">${t("common.edit")}</button> <button class="danger" data-del="${n.id}">${t("common.delete")}</button>` : ""}</td></tr>`).join("");
     $("#"+kind+"-rows").querySelectorAll("[data-toggle]").forEach((b) => (b.onclick = async () => {
       const n = db.buildings.find((x) => x.id === Number(b.dataset.toggle));
       const body = { unlocked: !n.unlocked };
@@ -767,7 +767,8 @@ function renderNamed(kind) {
     openDialog(t(n ? "named.editTitle" : "named.addTitle", { what }),
     `<label class="field"><span>${t("common.name")}</span><input name="name" required value="${esc(n?.name)}"></label>
      <label class="field"><span>${t("named.icon")}</span><input name="icon" value="${esc(n?.icon)}"></label>` +
-    (!isB ? `<label class="field"><span>${t("item.tier")}</span><input type="number" name="tier" min="0" step="1" value="${n?.tier ?? 0}"></label>` : "") +
+    (!isB ? `<label class="field"><span>${t("item.tier")}</span><input type="number" name="tier" min="0" step="1" value="${n?.tier ?? 0}"></label>
+     <label class="field"><span>${t("item.stackSize")}</span><input type="number" name="stack_size" min="1" step="1" value="${n?.stack_size ?? 100}"></label>` : "") +
     (isB ? `<label class="field"><span>${t("named.category")}</span><select name="category"><option value="">–</option>${BUILDING_CATEGORIES.map((c) => `<option value="${c}" ${n?.category === c ? "selected" : ""}>${t("category." + c)}</option>`).join("")}</select></label>
      <label class="field"><span>${t("bp.status")}</span><select name="unlocked"><option value="true" ${n?.unlocked !== false ? "selected" : ""}>${t("bp.unlocked")}</option><option value="false" ${n?.unlocked === false ? "selected" : ""}>${t("bp.locked")}</option></select></label>
      <label class="field"><span>${t("named.power")}</span><input type="number" name="power" step="any" value="${n?.power ?? 0}"></label>
@@ -777,7 +778,10 @@ function renderNamed(kind) {
     async (f) => {
       const d = Object.fromEntries(new FormData(f));
       const body = { name: d.name.trim(), icon: d.icon.trim() };
-      if (!isB) body.tier = Number(d.tier);
+      if (!isB) {
+        body.tier = Number(d.tier);
+        body.stack_size = Number(d.stack_size);
+      }
       if (isB) {
         body.category = d.category || null;
         body.unlocked = d.unlocked === "true";
