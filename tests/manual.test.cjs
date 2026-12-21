@@ -53,7 +53,7 @@ function planner() {
     fmt: (v) => String(v),
     itemById: (id) => id ? { name: `Item ${id}`, icon: "" } : null,
     iconHtml: () => "",
-    iconSvg: (icon, name, x, y, size, kind) => `<image data-icon="${name}" data-size="${size}" data-kind="${kind ?? "items"}"/>`,
+    iconSvg: (icon, name, x, y, size, kind) => `<image data-icon="${name}" data-size="${size}" data-kind="${kind ?? "items"}" x="${x}" y="${y}"/>`,
     gridSvg: () => "",
     $: (selector) => {
       if (!controls.has(selector)) controls.set(selector, { value: "", querySelectorAll: () => [],
@@ -211,6 +211,34 @@ test("rotated building icon uses the available width instead of reserving vertic
   const svg = p.controls.get("#m-svg").innerHTML;
   assert.match(svg, /data-icon="Factory" data-size="88" data-kind="buildings"/);
   assert.match(svg, /class="mitem output"[\s\S]*?data-icon="Item 3"[\s\S]*?>10<\/text>/);
+});
+
+test("input badges stay inside buildings and clear ports and the building icon at every rotation", () => {
+  for (const { amounts, height: cellsHigh } of [
+    { amounts: [30, 15, 15], height: 6 },
+    { amounts: [5, 120, 1000, 15, 30], height: 3 },
+  ]) for (let rot = 0; rot < 4; rot++) {
+    const p = planner();
+    p.db.blueprints[0].inputs = amounts.map((amount, i) => ({ item_id: i + 1, amount }));
+    p.mp.nodes = [{ ...p.node(1, 1, 1, 0, 0), w: 3, h: cellsHigh, rot }];
+    p.render();
+    const svg = p.controls.get("#m-svg").innerHTML;
+    const badges = [...svg.matchAll(/class="mitem (?:available|missing)" transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)"[^>]*><title>[^<]*<\/title>\s*<rect x="0" y="0" width="([\d.]+)" height="20"/g)]
+      .map((m) => ({ x: +m[1], y: +m[2], w: +m[3] * +m[4], h: 20 * +m[3] }));
+    const ports = [...svg.matchAll(/data-port="1:in:\d+"><title>[^<]*<\/title>\s*<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g)]
+      .map((m) => ({ x: +m[1] - +m[3], y: +m[2] - +m[3], w: 2 * +m[3], h: 2 * +m[3] }));
+    const image = svg.match(/data-icon="Factory" data-size="([\d.]+)" data-kind="buildings" x="([-\d.]+)" y="([-\d.]+)"/);
+    const icon = { x: +image[2], y: +image[3], w: +image[1], h: +image[1] };
+    const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const [width, height] = rot % 2 ? [cellsHigh * 40, 120] : [120, cellsHigh * 40];
+    assert.equal(badges.length, amounts.length);
+    for (const [i, badge] of badges.entries()) {
+      assert.ok(badge.x >= 0 && badge.y >= 0 && badge.x + badge.w <= width + 1e-9 && badge.y + badge.h <= height + 1e-9);
+      assert.ok(!overlaps(badge, icon));
+      assert.ok(ports.every((port) => !overlaps(badge, port)));
+      assert.ok(badges.slice(i + 1).every((other) => !overlaps(badge, other)));
+    }
+  }
 });
 
 test("direct production links reject unrelated output items", () => {

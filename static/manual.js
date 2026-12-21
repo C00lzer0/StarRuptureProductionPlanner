@@ -485,51 +485,62 @@ function mpNodeSvg(n, ghost, bad, network) {
   const px = w * CELL, py = h * CELL, x = n.x * CELL, y = n.y * CELL;
   const bp = db.blueprints.find((q) => q.id === n.bp);
   const sel = mpSelected().includes(n.id);
+  const ports = mpPorts(n), inputPorts = ports.filter((p) => p.kind === "in"), output = ports.find((p) => p.kind === "out");
+  const inputs = bp?.inputs ?? [];
+  const horizontal = n.rot % 2 === 0;
+  const widths = inputs.map((input) => Math.max(34, 24 + fmt(input.amount).length * 6));
+  const gap = 4, portGap = 12;
+  const length = horizontal ? widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, inputs.length - 1)
+    : inputs.length * 20 + gap * Math.max(0, inputs.length - 1);
+  const depth = horizontal ? 20 : Math.max(0, ...widths);
+  const scale = inputs.length ? Math.min(1, Math.max(1, (horizontal ? px : py) - 16) / length,
+    Math.max(1, (horizontal ? py : px) / 2 - portGap) / depth) : 1;
+  const inputMargin = inputs.length && inputPorts.length ? portGap + depth * scale + 4 : 36;
+  const PORT_MARGIN = 36, PAD = 8, LABEL_H = 16;
+  const left = n.rot === 3 ? inputMargin : n.rot === 1 ? PORT_MARGIN : PAD;
+  const right = n.rot === 1 ? inputMargin : n.rot === 3 ? PORT_MARGIN : PAD;
+  const top = n.rot === 0 ? inputMargin : n.rot === 2 ? PORT_MARGIN : PAD;
+  const bottom = n.rot === 2 ? inputMargin : n.rot === 0 ? PORT_MARGIN : PAD;
+  const areaW = px - left - right, areaH = py - top - bottom;
   const maxChars = Math.max(4, Math.floor(px / 6));
   const throughput = b?.throughput != null ? t("graph.perMin", { amount: fmt(b.throughput) }) : "";
   const baseName = bp?.name ?? b?.name ?? "?";
   const name = !bp && throughput ? throughput : baseName.length > maxChars ? baseName.slice(0, maxChars - 1) + "…" : baseName;
-  // The area between the port symbols (top for inputs, bottom for outputs) is used for the icon and name
-  const PORT_MARGIN = 36, PAD = 8, LABEL_H = 16;
-  const areaW = px - (n.rot % 2 ? 2 * PORT_MARGIN : 2 * PAD);
-  const areaH = py - (n.rot % 2 ? 2 * PAD : 2 * PORT_MARGIN);
   const iconSize = Math.max(16, Math.min(areaW, areaH - LABEL_H));
   const blockH = iconSize + LABEL_H;
-  const iconY = y + py / 2 - blockH / 2;
+  const centerX = x + left + areaW / 2, iconY = y + top + areaH / 2 - blockH / 2;
   let s = `<g class="mnode${sel ? " sel" : ""}${ghost ? " ghost" : ""}${bad ? " bad" : ""}" data-node="${n.id}">
     <title>${esc(b?.name)} (${n.w}*${n.h})${throughput ? " · " + esc(throughput) : ""}</title>
     <rect x="${x}" y="${y}" width="${px}" height="${py}" rx="4"/>
-    ${iconSvg(b?.icon, b?.name, x + px / 2 - iconSize / 2, iconY, iconSize, "buildings")}
-    <text x="${x + px / 2}" y="${iconY + iconSize + 12}" text-anchor="middle" class="mlabel">${esc(name)}</text>`;
-  for (const p of mpPorts(n)) {
+    ${iconSvg(b?.icon, b?.name, centerX - iconSize / 2, iconY, iconSize, "buildings")}
+    <text x="${centerX}" y="${iconY + iconSize + 12}" text-anchor="middle" class="mlabel">${esc(name)}</text>`;
+  for (const p of ports) {
     const it = itemById(p.item);
     const cx = p.x * CELL, cy = p.y * CELL;
     const transport = b?.category === "transport";
     const direction = transport ? mpDirections(n, mp.links)?.get(mpPortKey(p)) ?? "free" : p.kind;
     const sideLength = p.kind === "top" || p.kind === "bottom" ? n.w : n.h;
     const radius = transport ? Math.min(8, sideLength * CELL / parsePorts(b.ports)[p.kind] * 0.34)
-      : p.kind === "in" ? Math.min(8, CELL * Math.min(0.35, n.w / (mpPorts(n).length)) * 0.45) : 8;
+      : p.kind === "in" ? Math.min(8, CELL * Math.min(0.35, n.w / ports.length) * 0.45) : 8;
     const title = p.kind === "out" ? `${it?.name ?? ""} (${fmt(p.amount)}/min)` : t("manual.anyItem");
     s += `<g class="mport ${direction}" data-port="${p.node}:${p.kind}:${p.idx}"><title>${esc(title)}</title>
       <circle cx="${cx}" cy="${cy}" r="${radius}"/>
       </g>`;
   }
   if (bp && b?.category !== "transport") {
-    const ports = mpPorts(n), inputPorts = ports.filter((p) => p.kind === "in"), output = ports.find((p) => p.kind === "out");
-    const inputPort = inputPorts.length ? { ...inputPorts[0],
-      x: inputPorts.reduce((sum, p) => sum + p.x, 0) / inputPorts.length,
-      y: inputPorts.reduce((sum, p) => sum + p.y, 0) / inputPorts.length } : null;
-    const inputs = bp.inputs ?? [];
-    if (inputPort) for (const [i, input] of inputs.entries()) {
-      const item = itemById(input.item_id), shift = (i - (inputs.length - 1) / 2) * 55;
-      const ix = inputPort.x * CELL + inputPort.nx * 24 - inputPort.ny * shift - 8;
-      const iy = inputPort.y * CELL + inputPort.ny * 24 + inputPort.nx * shift - 8;
+    let offset = 0;
+    if (inputPorts.length) for (const [i, input] of inputs.entries()) {
+      const item = itemById(input.item_id), width = widths[i];
+      const bx = horizontal ? x + (px - length * scale) / 2 + offset * scale
+        : n.rot === 1 ? x + px - portGap - width * scale : x + portGap;
+      const by = horizontal ? n.rot === 0 ? y + portGap : y + py - portGap - 20 * scale
+        : y + (py - length * scale) / 2 + offset * scale;
+      offset += (horizontal ? width : 20) + gap;
       const delivered = network?.delivered.get(`${n.id}:${input.item_id}`) ?? 0;
       const ok = delivered + 1e-9 >= input.amount;
-      const width = Math.max(34, 24 + fmt(input.amount).length * 6);
-      s += `<g class="mitem ${ok ? "available" : "missing"}"><title>${esc(item?.name)}: ${esc(t("manual.delivered", { delivered: fmt(delivered), needed: fmt(input.amount) }))}</title>
-        <rect x="${ix - 2}" y="${iy - 2}" width="${width}" height="20" rx="3"/>${iconSvg(item?.icon, item?.name, ix, iy, 16)}
-        <text x="${ix + 18}" y="${iy + 12}">${esc(fmt(input.amount))}</text></g>`;
+      s += `<g class="mitem ${ok ? "available" : "missing"}" transform="translate(${bx} ${by}) scale(${scale})"><title>${esc(item?.name)}: ${esc(t("manual.delivered", { delivered: fmt(delivered), needed: fmt(input.amount) }))}</title>
+        <rect x="0" y="0" width="${width}" height="20" rx="3"/>${iconSvg(item?.icon, item?.name, 2, 2, 16)}
+        <text x="20" y="14">${esc(fmt(input.amount))}</text></g>`;
     }
     if (output) {
       const item = itemById(output.item), ix = output.x * CELL + output.nx * 24 - 8, iy = output.y * CELL + output.ny * 24 - 8;
