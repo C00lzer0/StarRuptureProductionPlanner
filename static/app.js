@@ -13,10 +13,11 @@ const BUILDING_CATEGORIES = ["extraction", "manufacturing", "processing", "trans
 const TRANSPORT_THROUGHPUTS = [120, 240, 480];
 const PORT_SIDES = ["top", "right", "bottom", "left"];
 const PORT_ARROWS = { top: "↑", right: "→", bottom: "↓", left: "←" };
-// Ports of a transport building: number per side (rotation 0); null if none are defined
+// Ports of a transport building (rotation 0); null if none are defined
 const parsePorts = (json) => {
   try {
     const o = JSON.parse(json || "null");
+    if (o?.layout === "circle") return { layout: "circle", top: 2, right: 2, bottom: 2, left: 2 };
     const counts = Object.fromEntries(PORT_SIDES.map((s) => [s, Math.max(0, Math.floor(Number(o?.[s]) || 0))]));
     return PORT_SIDES.some((s) => counts[s]) ? counts : null;
   } catch { return null; }
@@ -733,7 +734,7 @@ function stickTableHeader(host) {
 
 function transportInfo(b) {
   const ports = parsePorts(b.ports);
-  const parts = [b.throughput != null ? t("graph.perMin", { amount: fmt(b.throughput) }) : "", ports ? PORT_SIDES.filter((s) => ports[s]).map((s) => `${PORT_ARROWS[s]}${ports[s]}`).join(" ") : ""].filter(Boolean);
+  const parts = [b.throughput != null ? t("graph.perMin", { amount: fmt(b.throughput) }) : "", ports?.layout === "circle" ? t("port.circle") : ports ? PORT_SIDES.filter((s) => ports[s]).map((s) => `${PORT_ARROWS[s]}${ports[s]}`).join(" ") : ""].filter(Boolean);
   return parts.length ? ` <small class="muted">${esc(parts.join(" · "))}</small>` : "";
 }
 
@@ -776,7 +777,8 @@ function renderNamed(kind) {
     const throughputs = [...new Set([...TRANSPORT_THROUGHPUTS, ...(n?.throughput != null ? [n.throughput] : [])])].sort((a, b) => a - b);
     const transport = `<div id="b-transport" ${n?.category === "transport" ? "" : "hidden"}>
       <label class="field"><span>${t("named.throughput")}</span><select name="throughput"><option value="">–</option>${throughputs.map((v) => `<option value="${v}" ${n?.throughput === v ? "selected" : ""}>${fmt(v)}</option>`).join("")}</select></label>
-      <div class="field"><span>${t("named.ports")}</span><div class="row ports">${PORT_SIDES.map((s) => `<label>${PORT_ARROWS[s]} ${t("port." + s)} <input type="number" name="port-${s}" min="0" max="16" step="1" value="${ports?.[s] ?? 0}"></label>`).join("")}</div></div></div>`;
+      <label class="field"><span>${t("named.portLayout")}</span><select name="port-layout"><option value="sides">${t("port.sides")}</option><option value="circle" ${ports?.layout === "circle" ? "selected" : ""}>${t("port.circle")}</option></select></label>
+      <div id="b-port-sides" class="field" ${ports?.layout === "circle" ? "hidden" : ""}><span>${t("named.ports")}</span><div class="row ports">${PORT_SIDES.map((s) => `<label>${PORT_ARROWS[s]} ${t("port." + s)} <input type="number" name="port-${s}" min="0" max="16" step="1" value="${ports?.[s] ?? 0}"></label>`).join("")}</div></div></div>`;
     openDialog(t(n ? "named.editTitle" : "named.addTitle", { what }),
     `<label class="field"><span>${t("common.name")}</span><input name="name" required value="${esc(n?.name)}"></label>
      <label class="field"><span>${t("named.icon")}</span><input name="icon" value="${esc(n?.icon)}"></label>` +
@@ -805,7 +807,8 @@ function renderNamed(kind) {
         const isTransport = body.category === "transport";
         const counts = Object.fromEntries(PORT_SIDES.map((s) => [s, Math.min(16, Math.max(0, Math.floor(Number(d["port-" + s]) || 0)))]));
         body.throughput = isTransport && d.throughput !== "" ? Number(d.throughput) : null;
-        body.ports = isTransport && PORT_SIDES.some((s) => counts[s]) ? JSON.stringify(Object.fromEntries(PORT_SIDES.filter((s) => counts[s]).map((s) => [s, counts[s]]))) : null;
+        body.ports = isTransport && d["port-layout"] === "circle" ? JSON.stringify({ layout: "circle", top: 2, right: 2, bottom: 2, left: 2 })
+          : isTransport && PORT_SIDES.some((s) => counts[s]) ? JSON.stringify(Object.fromEntries(PORT_SIDES.filter((s) => counts[s]).map((s) => [s, counts[s]]))) : null;
       }
       let query = "";
       if (isB && n && !n.unlocked && body.unlocked) {
@@ -817,6 +820,8 @@ function renderNamed(kind) {
     });
     const category = $("#dlg-form select[name=category]");
     if (category) category.onchange = () => { $("#b-transport").hidden = category.value !== "transport"; };
+    const portLayout = $("#dlg-form select[name=port-layout]");
+    if (portLayout) portLayout.onchange = () => { $("#b-port-sides").hidden = portLayout.value === "circle"; };
   };
   if (isAdmin()) $("#add-" + kind).onclick = () => edit(null);
   if (!isB) { $("#item-filter").oninput = renderRows; $("#item-tier").onchange = renderRows; $("#item-sort").onchange = renderRows; }

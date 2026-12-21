@@ -7,6 +7,7 @@ const { join } = require("node:path");
 const source = readFileSync(join(__dirname, "..", "static", "manual.js"), "utf8").replace(/mpInit\(\);\s*$/, "");
 const app = readFileSync(join(__dirname, "..", "static", "app.js"), "utf8");
 const routing = app.slice(app.indexOf("function makeRouteGraph("), app.indexOf("function pAutoRoute("));
+const portParsing = app.slice(app.indexOf("const parsePorts ="), app.indexOf("const db ="));
 
 function planner() {
   const controls = new Map(), messages = [], handlers = {}, windowHandlers = {}, docHandlers = {}, writes = [];
@@ -20,6 +21,7 @@ function planner() {
       { id: 5, name: "Junction", category: "transport", ports: '{"top":1,"bottom":1,"left":1,"right":1}' },
       { id: 6, name: "Rail v1", category: "transport" },
       { id: 7, name: "Five lanes", category: "transport", ports: '{"top":5,"bottom":5}' },
+      { id: 8, name: "Drone Roundabout", category: "transport", ports: '{"layout":"circle","top":2,"right":2,"bottom":2,"left":2}' },
     ],
     blueprints: [
       { id: 1, building_id: 1, output_item_id: 3, output_amount: 10, inputs: [{ item_id: 1, amount: 150 }, { item_id: 2, amount: 30 }] },
@@ -29,7 +31,7 @@ function planner() {
       { id: 5, building_id: 1, output_item_id: 5, output_amount: 10, inputs: [{ item_id: 3, amount: 10 }] },
     ],
   };
-  const api = runInNewContext(`${routing}\n${source}
+  const api = runInNewContext(`${portParsing}\n${routing}\n${source}
     const render = mpRender;
     mpSave = () => {};
     mpRender = () => {};
@@ -41,7 +43,6 @@ function planner() {
     BUILDING_CATEGORIES: ["processing", "extraction", "transport"],
     PORT_SIDES: ["top", "right", "bottom", "left"],
     buildingById(id) { return db.buildings.find((b) => b.id === id); },
-    parsePorts(value) { if (!value) return null; return { top: 0, right: 0, bottom: 0, left: 0, ...JSON.parse(value) }; },
     localStorage: { getItem() { return null; }, setItem() {} },
     api: async (method, path, body) => { writes.push({ method, path, body }); },
     confirm: () => true,
@@ -182,6 +183,67 @@ test("five-lane transport ports fit without overlapping on a one-cell building",
   const ports = [...svg.matchAll(/data-port="1:top:\d"><title>[^<]*<\/title>\s*<circle cx="([\d.]+)" cy="[\d.]+" r="([\d.]+)"/g)];
   assert.equal(ports.length, 5);
   assert.ok(Number(ports[0][2]) * 2 < Number(ports[1][1]) - Number(ports[0][1]));
+});
+
+test("circular transport ports retain legacy IDs and rotate around the building", () => {
+  const vectors = [[0, -1], [Math.SQRT1_2, -Math.SQRT1_2], [1, 0], [Math.SQRT1_2, Math.SQRT1_2],
+    [0, 1], [-Math.SQRT1_2, Math.SQRT1_2], [-1, 0], [-Math.SQRT1_2, -Math.SQRT1_2]];
+  const kinds = ["top", "top", "right", "right", "bottom", "bottom", "left", "left"];
+  for (const size of [1, 2]) for (let rot = 0; rot < 4; rot++) {
+    const p = planner(), n = { ...p.node(1, 8, null, 0, 0), w: size, h: size, rot };
+    p.mp.nodes = [n];
+    const ports = p.mpPorts(n);
+    assert.equal(ports.length, 8);
+    for (const [i, port] of ports.entries()) {
+      let [vx, vy] = vectors[i];
+      for (let r = 0; r < rot; r++) [vx, vy] = [-vy, vx];
+      assert.equal(port.kind, kinds[i]);
+      assert.equal(port.idx, i % 2);
+      assert.ok(Math.abs(port.x - (size / 2 + vx * size / 2)) < 1e-9);
+      assert.ok(Math.abs(port.y - (size / 2 + vy * size / 2)) < 1e-9);
+      assert.ok(Math.abs(port.nx + vx) < 1e-9 && Math.abs(port.ny + vy) < 1e-9);
+      const exit = { x: port.x * 40 - port.nx * port.exit, y: port.y * 40 - port.ny * port.exit };
+      assert.ok(exit.x <= -8 || exit.x >= size * 40 + 8 || exit.y <= -8 || exit.y >= size * 40 + 8);
+    }
+    p.render();
+    assert.equal([...p.controls.get("#m-svg").innerHTML.matchAll(/data-port="1:/g)].length, 8);
+  }
+});
+
+test("existing roundabout links remain connected and route through diagonal ports", () => {
+  const p = planner();
+  p.mp.nodes = [{ ...p.node(1, 8, null, 2, 2), w: 1, h: 1 }, p.node(2, 2, 2, 5, 0), p.node(3, 1, 1, 5, 4)];
+  p.mp.links = [
+    { id: 1, from: 2, to: 1, toKind: "top", toIdx: 1 },
+    { id: 2, from: 1, fromKind: "bottom", fromIdx: 1, to: 3, idx: 0 },
+  ];
+  p.mpFixLinks();
+  assert.equal(p.mp.links.length, 2);
+  assert.equal(p.mpNetwork().delivered.get("3:1"), 120);
+  for (const style of ["bezier", "orthogonal", "orthogonal-curved", "auto"]) {
+    p.mp.edgeStyle = style;
+    p.render();
+    const svg = p.controls.get("#m-svg").innerHTML;
+    assert.equal([...svg.matchAll(/class="mlink-hit"/g)].length, 2);
+    assert.doesNotMatch(svg, /NaN|Infinity/);
+    if (style === "auto") {
+      const a = p.mpPort(1, "top", 1), b = p.mpPort(2, "out", 0);
+      const graph = p.mpRouteGraph(p.mp.nodes, [[a, b]]);
+      const x = a.x * 40 - a.nx * a.exit, y = a.y * 40 - a.ny * a.exit;
+      assert.ok(graph.indices.has(`${x},${y}`));
+    }
+  }
+});
+
+test("all circular ports accept new connections independently", () => {
+  const p = planner();
+  p.mp.nodes = [{ ...p.node(1, 8), w: 1, h: 1 }, ...Array.from({ length: 8 }, (_, i) => p.node(i + 2, 5))];
+  for (const [i, port] of p.mpPorts(p.mp.nodes[0]).entries()) {
+    if (i % 2) p.connect(1, port.kind, port.idx, i + 2, "left", 0);
+    else p.connect(i + 2, "right", 0, 1, port.kind, port.idx);
+  }
+  assert.equal(p.mp.links.length, 8);
+  assert.equal(p.messages.length, 0);
 });
 
 test("shortages and rail limits reduce deliverable amounts, including downstream production", () => {

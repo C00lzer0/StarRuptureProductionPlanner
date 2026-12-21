@@ -169,6 +169,22 @@ const mpPort = (nodeId, kind, idx) => { const n = mpNode(nodeId); return n && mp
 function mpFreePorts(n) {
   const counts = parsePorts(buildingById(n.bid)?.ports);
   if (!counts) return [];
+  if (counts.layout === "circle") {
+    // Keep the original side/index IDs so saved roundabout links remain valid.
+    const diagonal = Math.SQRT1_2, radius = Math.min(n.w, n.h) / 2;
+    const vectors = [[0, -1], [diagonal, -diagonal], [1, 0], [diagonal, diagonal],
+      [0, 1], [-diagonal, diagonal], [-1, 0], [-diagonal, -diagonal]];
+    return vectors.map(([vx, vy], i) => {
+      const lx = n.w / 2 + vx * radius, ly = n.h / 2 + vy * radius;
+      const [px, py] = rotPoint(n.rot, lx, ly, n.w, n.h);
+      const [nx, ny] = rotVec(n.rot, -vx, -vy);
+      // Extend the radial lead past the rectangular routing obstacle.
+      const exit = Math.max(16, Math.min(
+        vx ? ((vx > 0 ? n.w - lx : lx) * CELL + 10) / Math.abs(vx) : Infinity,
+        vy ? ((vy > 0 ? n.h - ly : ly) * CELL + 10) / Math.abs(vy) : Infinity));
+      return { node: n.id, kind: PORT_SIDES[Math.floor(i / 2)], idx: i % 2, x: n.x + px, y: n.y + py, nx, ny, exit };
+    });
+  }
   const ports = [];
   for (const side of PORT_SIDES) {
     for (let i = 0; i < counts[side]; i++) {
@@ -426,7 +442,7 @@ function mpRouteGraph(nodes, pairs) {
     const [w, h] = mpDims(n);
     return { left: n.x * CELL - 8, right: (n.x + w) * CELL + 8, top: n.y * CELL - 8, bottom: (n.y + h) * CELL + 8 };
   });
-  const ends = pairs.flat().map((p) => ({ x: p.x * CELL - p.nx * 16, y: p.y * CELL - p.ny * 16 }));
+  const ends = pairs.flat().map((p) => ({ x: p.x * CELL - p.nx * (p.exit ?? 16), y: p.y * CELL - p.ny * (p.exit ?? 16) }));
   return makeRouteGraph([...obstacles.flatMap((o) => [o.left, o.right]), ...ends.map((p) => p.x)],
     [...obstacles.flatMap((o) => [o.top, o.bottom]), ...ends.map((p) => p.y)], obstacles);
 }
@@ -443,8 +459,8 @@ function mpLine(a, b, graph) {
       angle: Math.atan2(dy, dx) * 180 / Math.PI };
   }
   const start = { x: a.x * CELL, y: a.y * CELL }, end = { x: b.x * CELL, y: b.y * CELL };
-  const from = { x: start.x - a.nx * 16, y: start.y - a.ny * 16 };
-  const to = { x: end.x - b.nx * 16, y: end.y - b.ny * 16 };
+  const from = { x: start.x - a.nx * (a.exit ?? 16), y: start.y - a.ny * (a.exit ?? 16) };
+  const to = { x: end.x - b.nx * (b.exit ?? 16), y: end.y - b.ny * (b.exit ?? 16) };
   let middle;
   if (mp.edgeStyle === "auto") middle = routeGraphPath(graph, from, to);
   else if (a.nx && b.nx) {
@@ -469,8 +485,9 @@ function mpLine(a, b, graph) {
     const prev = points[i - 1], point = points[i], next = points[i + 1];
     if (mp.edgeStyle === "orthogonal") { lineTo(point); continue; }
     const radius = Math.min(mp.edgeStyle === "auto" ? 8 : 12, Math.hypot(point.x - prev.x, point.y - prev.y) / 2, Math.hypot(next.x - point.x, next.y - point.y) / 2);
-    const before = { x: point.x + Math.sign(prev.x - point.x) * radius, y: point.y + Math.sign(prev.y - point.y) * radius };
-    const after = { x: point.x + Math.sign(next.x - point.x) * radius, y: point.y + Math.sign(next.y - point.y) * radius };
+    const prevLength = Math.hypot(prev.x - point.x, prev.y - point.y), nextLength = Math.hypot(next.x - point.x, next.y - point.y);
+    const before = { x: point.x + (prev.x - point.x) / prevLength * radius, y: point.y + (prev.y - point.y) / prevLength * radius };
+    const after = { x: point.x + (next.x - point.x) / nextLength * radius, y: point.y + (next.y - point.y) / nextLength * radius };
     lineTo(before);
     path += mp.edgeStyle === "auto" ? ` L${after.x},${after.y}` : ` Q${point.x},${point.y} ${after.x},${after.y}`;
     cursor = after;

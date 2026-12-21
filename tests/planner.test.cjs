@@ -26,6 +26,43 @@ function planner() {
   return { ...p, svg, node, handlers, windowHandlers, controls, confirmation };
 }
 
+test("transport editor saves circular layouts and can switch back to side counts", async () => {
+  const editButton = { dataset: { edit: "1" } }, category = { value: "transport" };
+  const layout = { value: "circle" }, sides = { hidden: true }, writes = [], dialog = {};
+  const rows = { querySelectorAll: (selector) => selector === "[data-edit]" ? [editButton] : [] };
+  const host = { querySelector: () => null };
+  const controls = { "#tab-buildings": host, "#buildings-rows": rows, "#add-buildings": {},
+    "#dlg-form select[name=category]": category, "#dlg-form select[name=port-layout]": layout, "#b-port-sides": sides };
+  const p = runInNewContext(`${source}
+    auth.user = { is_admin: true };
+    openDialog = (title, html, save) => Object.assign(dialog, { html, save });
+    api = async (method, path, body) => writes.push({ method, path, body });
+    loadAll = async () => {};
+    ({ db, renderNamed, parsePorts })`, {
+    document: { querySelector: (selector) => controls[selector] ?? null },
+    window: {}, dialog, writes,
+    FormData: class { constructor(form) { return form; } },
+    i18next: { language: "en", t: (key) => key }, LANGUAGES: [],
+  });
+  p.db.buildings = [{ id: 1, name: "Drone Roundabout", category: "transport", unlocked: true,
+    ports: '{"layout":"circle","top":2,"right":2,"bottom":2,"left":2}' }];
+  p.renderNamed("buildings");
+  editButton.onclick();
+  assert.match(dialog.html, /value="circle" selected/);
+  assert.match(dialog.html, /id="b-port-sides" class="field" hidden/);
+  const form = (portLayout) => Object.entries({ name: "Drone Roundabout", icon: "", category: "transport",
+    unlocked: "true", power: "0", temperature: "", build_area: "", build_area2: "", throughput: "",
+    "port-layout": portLayout, "port-top": "1", "port-right": "0", "port-bottom": "3", "port-left": "0" });
+  await dialog.save(form("circle"));
+  assert.equal(JSON.parse(writes[0].body.ports).layout, "circle");
+  assert.equal(p.parsePorts(writes[0].body.ports).top, 2);
+  layout.value = "sides";
+  layout.onchange();
+  assert.equal(sides.hidden, false);
+  await dialog.save(form("sides"));
+  assert.deepEqual(JSON.parse(writes[1].body.ports), { top: 1, bottom: 3 });
+});
+
 test("blueprint preference selects unlocked versions and preserves per-node overrides", () => {
   const p = planner();
   p.db.blueprints = [

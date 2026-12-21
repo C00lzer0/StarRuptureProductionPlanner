@@ -66,7 +66,7 @@ struct Building {
     build_area2: Option<String>,
     #[serde(default)]
     category: Option<String>,
-    // Transport buildings only: item throughput per minute and connections per side as JSON (see PortCounts)
+    // Transport buildings only: item throughput per minute and port configuration as JSON (see PortCounts)
     #[serde(default)]
     throughput: Option<f64>,
     #[serde(default)]
@@ -75,10 +75,20 @@ struct Building {
     unlocked: bool,
 }
 
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum PortLayout {
+    #[default]
+    Sides,
+    Circle,
+}
+
 // Number of item connections on each side of a building (rotation 0)
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PortCounts {
+    #[serde(default)]
+    layout: PortLayout,
     #[serde(default)]
     top: u8,
     #[serde(default)]
@@ -330,8 +340,11 @@ fn validate_building(b: &Building) -> Result<(), ApiError> {
         return Err((StatusCode::BAD_REQUEST, "Invalid throughput".into()));
     }
     if let Some(ports) = &b.ports {
-        let valid = serde_json::from_str::<PortCounts>(ports)
-            .is_ok_and(|p| [p.top, p.right, p.bottom, p.left].iter().all(|&n| n <= MAX_PORTS_PER_SIDE));
+        let valid = serde_json::from_str::<PortCounts>(ports).is_ok_and(|p| {
+            let counts = [p.top, p.right, p.bottom, p.left];
+            counts.iter().all(|&n| n <= MAX_PORTS_PER_SIDE)
+                && (p.layout != PortLayout::Circle || counts == [2; 4])
+        });
         if !valid {
             return Err((StatusCode::BAD_REQUEST, "Invalid ports".into()));
         }
@@ -912,8 +925,22 @@ const TRANSPORT_DEFAULTS: [(&str, Option<f64>, Option<&str>); 8] = [
     ("Rail Modulator 3", None, Some(r#"{"top":1,"bottom":3}"#)),
     ("Rail Modulator 5", None, Some(r#"{"top":1,"bottom":5}"#)),
     ("Rail Support", None, Some(r#"{"left":1,"right":1}"#)),
-    ("Drone Roundabout", None, Some(r#"{"top":2,"right":2,"bottom":2,"left":2}"#)),
+    (
+        "Drone Roundabout",
+        None,
+        Some(r#"{"layout":"circle","top":2,"right":2,"bottom":2,"left":2}"#),
+    ),
 ];
+
+const CIRCULAR_PORTS_MIGRATION: &str = r#"
+    UPDATE buildings SET ports = json_set(ports, '$.layout', 'circle')
+    WHERE name = 'Drone Roundabout' AND category = 'transport'
+      AND CASE WHEN json_valid(ports) THEN
+        json_type(ports, '$.layout') IS NULL
+        AND json_extract(ports, '$.top') = 2 AND json_extract(ports, '$.right') = 2
+        AND json_extract(ports, '$.bottom') = 2 AND json_extract(ports, '$.left') = 2
+      ELSE 0 END
+"#;
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS items (
@@ -1180,6 +1207,20 @@ async fn main() {
             .expect("Version setzen");
         tx.commit().await.expect("Migrations-Commit");
     }
+    if version < 3 {
+        let mut tx = pool.begin().await.expect("Migrations-Transaktion");
+        if !is_new_db {
+            sqlx::query(CIRCULAR_PORTS_MIGRATION)
+                .execute(&mut *tx)
+                .await
+                .expect("Migration Drone Roundabout ports");
+        }
+        sqlx::query("PRAGMA user_version = 3")
+            .execute(&mut *tx)
+            .await
+            .expect("Version setzen");
+        tx.commit().await.expect("Migrations-Commit");
+    }
 
     let addr = std::env::var("BIND").unwrap_or_else(|_| "127.0.0.1:3000".into());
     let auth = AuthConfig::from_env(&pool).await;
@@ -1261,4 +1302,83 @@ async fn main() {
         .await
         .unwrap();
     pool.close().await;
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    #[test]
+    fn building_port_layout_validation() {
+        let building = |ports: &str| Building {
+            id: 1,
+            name: "Transport".into(),
+            icon: String::new(),
+            power: 0.0,
+            temperature: None,
+            build_area: None,
+            build_area2: None,
+            category: Some("transport".into()),
+            throughput: None,
+            ports: Some(ports.into()),
+            unlocked: true,
+        };
+        assert!(validate_building(&building(r#"{"top":1,"bottom":3}"#)).is_ok());
+        assert!(
+            validate_building(&building(
+                r#"{"layout":"circle","top":2,"right":2,"bottom":2,"left":2}"#
+            ))
+            .is_ok()
+        );
+        assert!(validate_building(&building(r#"{"layout":"circle","top":1}"#)).is_err());
+        assert!(validate_building(&building(r#"{"layout":"unknown","top":1}"#)).is_err());
+    }
+
+    #[tokio::test]
+    async fn roundabout_migration_preserves_custom_port_settings() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE buildings (name TEXT, category TEXT, ports TEXT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (ports, migrated) in [
+            (r#"{"top":2,"right":2,"bottom":2,"left":2}"#, true),
+            (r#"{"top":1,"right":2,"bottom":2,"left":2}"#, false),
+            (
+                r#"{"layout":"sides","top":2,"right":2,"bottom":2,"left":2}"#,
+                false,
+            ),
+            ("invalid", false),
+        ] {
+            sqlx::query("DELETE FROM buildings")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO buildings VALUES ('Drone Roundabout', 'transport', ?)")
+                .bind(ports)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query(CIRCULAR_PORTS_MIGRATION)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let result: String = sqlx::query_scalar("SELECT ports FROM buildings")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            if migrated {
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&result).unwrap()["layout"],
+                    "circle"
+                );
+            } else {
+                assert_eq!(result, ports);
+            }
+        }
+    }
 }
