@@ -511,18 +511,21 @@ function mpNodeSvg(n, ghost, bad, network) {
     : inputs.length * 20 + gap * Math.max(0, inputs.length - 1);
   const depth = horizontal ? 20 : Math.max(0, ...widths);
   const scale = inputs.length ? Math.min(1, Math.max(1, (horizontal ? px : py) - 16) / length,
-    Math.max(1, (horizontal ? py : px) / 2 - portGap) / depth) : 1;
+    Math.max(1, horizontal ? py / 2 - portGap : (px - 48) / 2) / depth) : 1;
   const inputMargin = inputs.length && inputPorts.length ? portGap + depth * scale + 4 : 36;
   const PORT_MARGIN = 36, PAD = 8, LABEL_H = 16;
-  const left = n.rot === 3 ? inputMargin : n.rot === 1 ? PORT_MARGIN : PAD;
-  const right = n.rot === 1 ? inputMargin : n.rot === 3 ? PORT_MARGIN : PAD;
+  const outputWidth = output ? Math.max(34, 24 + fmt(output.amount).length * 6) : 0;
+  const outputScale = output && !horizontal ? Math.min(1, Math.max(1, (px - 48) / 2) / outputWidth) : 1;
+  const outputMargin = output && !horizontal ? portGap + outputWidth * outputScale + 4 : PORT_MARGIN;
+  const left = n.rot === 3 ? inputMargin : n.rot === 1 ? outputMargin : PAD;
+  const right = n.rot === 1 ? inputMargin : n.rot === 3 ? outputMargin : PAD;
   const top = n.rot === 0 ? inputMargin : n.rot === 2 ? PORT_MARGIN : PAD;
   const bottom = n.rot === 2 ? inputMargin : n.rot === 0 ? PORT_MARGIN : PAD;
   const areaW = px - left - right, areaH = py - top - bottom;
-  const maxChars = Math.max(4, Math.floor(px / 6));
+  const labelWidth = Math.max(0, areaW), maxChars = bp ? Math.floor(labelWidth / 6) : Math.max(4, Math.floor(px / 6));
   const throughput = b?.throughput != null ? t("graph.perMin", { amount: fmt(b.throughput) }) : "";
-  const baseName = bp?.name ?? b?.name ?? "?";
-  const name = !bp && throughput ? throughput : baseName.length > maxChars ? baseName.slice(0, maxChars - 1) + "…" : baseName;
+  const baseName = !bp && throughput ? throughput : bp?.name ?? b?.name ?? "?";
+  const name = !bp && throughput ? throughput : !maxChars ? "" : baseName.length > maxChars ? baseName.slice(0, maxChars - 1) + "…" : baseName;
   const iconSize = Math.max(16, Math.min(areaW, areaH - LABEL_H));
   const blockH = iconSize + LABEL_H;
   const centerX = x + left + areaW / 2, iconY = y + top + areaH / 2 - blockH / 2;
@@ -530,7 +533,10 @@ function mpNodeSvg(n, ghost, bad, network) {
     <title>${esc(b?.name)} (${n.w}*${n.h})${throughput ? " · " + esc(throughput) : ""}</title>
     <rect x="${x}" y="${y}" width="${px}" height="${py}" rx="4"/>
     ${iconSvg(b?.icon, b?.name, centerX - iconSize / 2, iconY, iconSize, "buildings")}
-    <text x="${centerX}" y="${iconY + iconSize + 12}" text-anchor="middle" class="mlabel">${esc(name)}</text>`;
+    ${bp ? `<svg x="${x + left}" y="${iconY + iconSize}" width="${labelWidth}" height="${LABEL_H}" overflow="hidden">
+      <title>${esc(baseName)}</title>
+      <text x="${labelWidth / 2}" y="12" text-anchor="middle" class="mlabel">${esc(name)}</text>
+    </svg>` : `<text x="${centerX}" y="${iconY + iconSize + 12}" text-anchor="middle" class="mlabel">${esc(name)}</text>`}`;
   for (const p of ports) {
     const it = itemById(p.item);
     const cx = p.x * CELL, cy = p.y * CELL;
@@ -561,8 +567,15 @@ function mpNodeSvg(n, ghost, bad, network) {
     }
     if (output) {
       const item = itemById(output.item), ix = output.x * CELL + output.nx * 24 - 8, iy = output.y * CELL + output.ny * 24 - 8;
-      s += `<g class="mitem output"><title>${esc(item?.name)} (${esc(fmt(output.amount))}/min)</title>
-        ${iconSvg(item?.icon, item?.name, ix, iy, 16)}<text x="${ix + 18}" y="${iy + 12}">${esc(fmt(output.amount))}</text></g>`;
+      if (!horizontal) {
+        const bx = output.nx < 0 ? output.x * CELL - portGap - outputWidth * outputScale : output.x * CELL + portGap;
+        const by = output.y * CELL - 10 * outputScale;
+        s += `<g class="mitem output" transform="translate(${bx} ${by}) scale(${outputScale})"><title>${esc(item?.name)} (${esc(fmt(output.amount))}/min)</title>
+          <svg width="${outputWidth}" height="20" overflow="hidden">${iconSvg(item?.icon, item?.name, 2, 2, 16)}<text x="20" y="14">${esc(fmt(output.amount))}</text></svg></g>`;
+      } else {
+        s += `<g class="mitem output"><title>${esc(item?.name)} (${esc(fmt(output.amount))}/min)</title>
+          ${iconSvg(item?.icon, item?.name, ix, iy, 16)}<text x="${ix + 18}" y="${iy + 12}">${esc(fmt(output.amount))}</text></g>`;
+      }
     }
   }
   return s + "</g>";

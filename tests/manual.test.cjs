@@ -303,6 +303,33 @@ test("input badges stay inside buildings and clear ports and the building icon a
   }
 });
 
+test("side-facing input and output labels stay clear of ports and the blueprint name", () => {
+  for (const rot of [1, 3]) {
+    const p = planner();
+    p.db.blueprints[0].name = "Electromagnetic Coil";
+    p.db.blueprints[0].output_amount = 123456;
+    p.db.blueprints[0].inputs = [30, 15, 15, 1000, 5].map((amount, i) => ({ item_id: i + 1, amount }));
+    p.mp.nodes = [{ ...p.node(1, 1, 1, 0, 0), w: 3, h: 3, rot }];
+    p.render();
+    const svg = p.controls.get("#m-svg").innerHTML;
+    const label = svg.match(/<svg x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="16" overflow="hidden">/);
+    const labelBox = { x: +label[1], y: +label[2], w: +label[3], h: 16 };
+    const output = svg.match(/class="mitem output" transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)"[^>]*><title>[^<]*<\/title>\s*<svg width="([\d.]+)" height="20" overflow="hidden">/);
+    const outputBox = { x: +output[1], y: +output[2], w: +output[3] * +output[4], h: +output[3] * 20 };
+    const inputBoxes = [...svg.matchAll(/class="mitem (?:available|missing)" transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)"[^>]*><title>[^<]*<\/title>\s*<rect x="0" y="0" width="([\d.]+)"/g)]
+      .map((m) => ({ x: +m[1], y: +m[2], w: +m[3] * +m[4], h: +m[3] * 20 }));
+    const port = p.mpPort(1, "out", 0);
+    const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const portBox = { x: port.x * 40 - 8, y: port.y * 40 - 8, w: 16, h: 16 };
+    assert.equal(inputBoxes.length, 5);
+    assert.ok(labelBox.w > 0);
+    assert.ok(!overlaps(labelBox, outputBox));
+    assert.ok(inputBoxes.every((box) => !overlaps(labelBox, box)));
+    assert.ok(!overlaps(outputBox, portBox));
+    assert.ok(outputBox.x >= 0 && outputBox.x + outputBox.w <= 120);
+  }
+});
+
 test("direct production links reject unrelated output items", () => {
   const p = planner();
   p.mp.nodes = [p.node(1, 2, 2), p.node(2, 1, 3)];
