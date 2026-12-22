@@ -11,6 +11,7 @@ const portParsing = app.slice(app.indexOf("const parsePorts ="), app.indexOf("co
 
 function planner() {
   const controls = new Map(), messages = [], handlers = {}, windowHandlers = {}, docHandlers = {}, writes = [];
+  const document = { addEventListener(name, fn) { docHandlers[name] = fn; }, elementFromPoint() { return null; } };
   const db = {
     manualTemplates: [],
     buildings: [
@@ -37,7 +38,7 @@ function planner() {
     mpRender = () => {};
     mpToolbar = () => {};
     renderManual = () => {};
-    ({ mp, mpPorts, mpPort, mpTryConnect, mpReverse, mpFixLinks, mpLoads, mpNetwork, mpPlanData, mpLoadPlan, mpSetNodes, mpGhost, mpLine, mpRouteGraph, mpValidTemplate, mpTemplateData, mpSaveTemplate, mpPlaceTemplate, mpTemplateGhosts, mpInsertTemplate, mpChangeRail, mpInit, render, renderBuildingPicker })`, {
+    ({ mp, mpPorts, mpPort, mpTryConnect, mpReverse, mpFixLinks, mpLoads, mpNetwork, mpPlanData, mpLoadPlan, mpSetNodes, mpGhost, mpLine, mpRouteGraph, mpValidTemplate, mpTemplateData, mpSaveTemplate, mpPlaceTemplate, mpTemplateGhosts, mpInsertTemplate, mpChangeRail, mpInit, mpOpenBlueprintMenu, mpChooseBlueprint, render, renderBuildingPicker })`, {
     db,
     auth: { user: { login: "local" } },
     BUILDING_CATEGORIES: ["processing", "extraction", "transport"],
@@ -46,18 +47,18 @@ function planner() {
     localStorage: { getItem() { return null; }, setItem() {} },
     api: async (method, path, body) => { writes.push({ method, path, body }); },
     confirm: () => true,
-    window: { addEventListener(name, fn) { windowHandlers[name] = fn; } },
-    document: { addEventListener(name, fn) { docHandlers[name] = fn; }, elementFromPoint() { return null; } },
+    window: { innerWidth: 1000, innerHeight: 800, addEventListener(name, fn) { windowHandlers[name] = fn; } },
+    document,
     toast(message) { messages.push(message); },
     t: (key) => key,
     esc: (v) => v,
     fmt: (v) => String(v),
     itemById: (id) => id ? { name: `Item ${id}`, icon: "" } : null,
-    iconHtml: () => "",
+    iconHtml: (icon, name) => `<span data-icon="${name ?? "missing"}"></span>`,
     iconSvg: (icon, name, x, y, size, kind) => `<image data-icon="${name}" data-size="${size}" data-kind="${kind ?? "items"}" x="${x}" y="${y}"/>`,
     gridSvg: () => "",
     $: (selector) => {
-      if (!controls.has(selector)) controls.set(selector, { value: "", querySelectorAll: () => [],
+      if (!controls.has(selector)) controls.set(selector, { value: "", hidden: selector === "#m-blueprint-options", dataset: {}, style: {}, querySelector: () => null, querySelectorAll: () => [],
         addEventListener(name, fn) { handlers[name] = fn; }, focus() {},
         getBoundingClientRect() { return { left: 0, top: 0 }; } });
       return controls.get(selector);
@@ -65,7 +66,7 @@ function planner() {
   });
   const node = (id, bid, bp, x = id * 4, y = 0) => ({ id, bid, bp, x, y, w: 2, h: 2, rot: 0 });
   const connect = (a, ak, ai, b, bk, bi) => api.mpTryConnect(api.mpPort(a, ak, ai), api.mpPort(b, bk, bi));
-  return { ...api, db, node, connect, controls, messages, writes, handlers, windowHandlers, docHandlers };
+  return { ...api, db, node, connect, controls, messages, writes, handlers, windowHandlers, docHandlers, document };
 }
 
 test("building inputs are centered, generic and preserve legacy links across blueprint changes", () => {
@@ -340,11 +341,108 @@ test("direct production links reject unrelated output items", () => {
   p.connect(1, "out", 0, 2, "in", 1);
   assert.equal(p.mp.links.length, 1);
   p.mpInit();
-  p.mp.sel = { type: "n", id: 2 };
-  p.controls.get("#m-bp").onchange({ target: { value: "3", blur() {} } });
+  p.mp.sel = null;
+  p.mpChooseBlueprint(2, 3);
   assert.equal(p.mp.nodes[1].bp, 1);
   assert.equal(p.mp.links.length, 1);
   assert.equal(p.messages.at(-1), "manual.mismatch");
+});
+
+test("node blueprint dropdowns stay below the building icon across rotations and change the targeted node", () => {
+  const p = planner();
+  p.db.blueprints[0].name = "First recipe";
+  p.mp.nodes = [p.node(1, 1, 1, 0, 0), p.node(2, 1, 1, 5, 0)];
+  p.mp.nodes[0].w = 3;
+  for (const rot of [0, 1, 2, 3]) {
+    p.mp.nodes[0].rot = rot;
+    p.render();
+    const svg = p.controls.get("#m-svg").innerHTML;
+    const icon = svg.match(/data-icon="Factory" data-size="([\d.]+)" data-kind="buildings" x="([-\d.]+)" y="([-\d.]+)"/);
+    const dropdown = svg.match(/<svg x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="16" overflow="hidden">\s*<foreignObject[^>]*>\s*<button[^>]*data-node-blueprint="1"[^>]*><span>First recipe<\/span>/);
+    assert.ok(dropdown);
+    assert.equal(+dropdown[2], +icon[3] + +icon[1]);
+    assert.ok(+dropdown[3] > 0);
+    assert.doesNotMatch(svg, /m-blueprint-menu|⋮/);
+  }
+  p.mpInit();
+  p.mp.sel = { type: "n", id: 2 };
+  p.mp.place = { bid: 1, size: 0, rot: 0 };
+  p.windowHandlers.mousemove({ target: { closest: () => true }, clientX: 500, clientY: 500 });
+  assert.equal(p.mp.mouse.x, 0);
+  p.mpChooseBlueprint(1, 3);
+  assert.equal(p.mp.nodes[0].bp, 3);
+  assert.equal(p.mp.nodes[1].bp, 1);
+});
+
+test("building dropdowns avoid input badges across rotations", () => {
+  for (const rot of [0, 1, 2, 3]) {
+    const p = planner();
+    p.db.blueprints[0].inputs = [30, 15, 15, 1000, 5].map((amount, i) => ({ item_id: i + 1, amount }));
+    p.mp.nodes = [{ ...p.node(1, 1, 1, 0, 0), w: 3, h: 3, rot }];
+    p.render();
+    const svg = p.controls.get("#m-svg").innerHTML;
+    const label = svg.match(/<svg x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="16" overflow="hidden">\s*<foreignObject/);
+    const box = { x: +label[1], y: +label[2], w: +label[3], h: 16 };
+    const badges = [...svg.matchAll(/class="mitem (?:available|missing)" transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)"[^>]*><title>[^<]*<\/title>\s*<rect x="0" y="0" width="([\d.]+)"/g)]
+      .map((m) => ({ x: +m[1], y: +m[2], w: +m[3] * +m[4], h: 20 * +m[3] }));
+    assert.equal(badges.length, 5);
+    assert.ok(badges.every((badge) => box.x + box.w <= badge.x || badge.x + badge.w <= box.x || box.y + box.h <= badge.y || badge.y + badge.h <= box.y));
+  }
+});
+
+test("blueprint menu displays each recipe's output item icon and handles missing items", () => {
+  const p = planner();
+  p.mp.nodes = [p.node(1, 1, 1)];
+  p.db.blueprints.find((bp) => bp.id === 5).output_item_id = null;
+  const trigger = { dataset: { nodeBlueprint: "1" }, setAttribute() {},
+    getBoundingClientRect() { return { left: 20, right: 44, top: 20, bottom: 44 }; } };
+  p.mpOpenBlueprintMenu(trigger);
+  const menu = p.controls.get("#m-blueprint-options");
+  assert.equal(menu.hidden, false);
+  assert.match(menu.innerHTML, /data-blueprint="1"><span aria-hidden="true"><span data-icon="Item 3"/);
+  assert.match(menu.innerHTML, /data-blueprint="3"><span aria-hidden="true"><span data-icon="Item 4"/);
+  assert.match(menu.innerHTML, /data-blueprint="5"><span aria-hidden="true"><span data-icon="missing"/);
+  assert.match(menu.innerHTML, /aria-checked="true" data-blueprint="1"/);
+});
+
+test("F reverses the selected rail without changing unselected rails", () => {
+  const p = planner();
+  p.mp.nodes = [p.node(1, 5), p.node(2, 5)];
+  p.connect(1, "right", 0, 2, "left", 0);
+  p.mpInit();
+  p.mp.sel = { type: "l", id: p.mp.links[0].id };
+  let prevented = false;
+  p.docHandlers.keydown({ key: "f", target: { tagName: "svg" }, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(p.mp.links[0].from, 2);
+});
+
+test("sidebar tabs open, switch and collapse without hiding their buttons", () => {
+  const p = planner();
+  p.mpInit();
+  const panels = Object.fromEntries(["m-picker", "m-plans", "m-template-panel", "m-settings"].map((id) => [id, { hidden: id !== "m-picker" }]));
+  const tabs = Object.keys(panels).map((id, i) => ({
+    attrs: { "aria-controls": id, "aria-expanded": String(i === 0) },
+    getAttribute(name) { return this.attrs[name]; },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    classList: { toggle() {} },
+  }));
+  const tabBar = p.controls.get("#m-tabs");
+  tabBar.querySelectorAll = () => tabs;
+  let collapsed = false;
+  tabBar.parentElement = { classList: { toggle(name, value) { collapsed = value; } } };
+  p.document.getElementById = (id) => panels[id];
+  const click = (tab) => tabBar.onclick({ target: { closest: () => tab } });
+  click(tabs[1]);
+  assert.equal(panels["m-picker"].hidden, true);
+  assert.equal(panels["m-plans"].hidden, false);
+  assert.equal(tabs[1].attrs["aria-expanded"], "true");
+  click(tabs[1]);
+  assert.equal(panels["m-plans"].hidden, true);
+  assert.equal(collapsed, true);
+  click(tabs[3]);
+  assert.equal(panels["m-settings"].hidden, false);
+  assert.equal(collapsed, false);
 });
 
 test("short rail arrows point from source to destination and scale with tier", () => {

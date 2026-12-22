@@ -194,6 +194,10 @@ test("both grids can draw lines or dots aligned with cell intersections", () => 
     assert.match(dots, /<circle cx="0" cy="0" r="0.5"/);
     assert.match(dots, /<circle cx="40" cy="40" r="0.5"/);
     assert.match(dots, /patternTransform="translate\(10 20\) scale\(2\)"/);
+    const none = p.gridSvg(prefix, 40, { x: 10, y: 20, k: 2 }, "none");
+    const ant = p.gridSvg(prefix, 40, { x: 10, y: 20, k: 2 }, "ant");
+    assert.doesNotMatch(none, /<path |<circle /);
+    assert.match(ant, /stroke-dasharray="2 2"/);
   }
 });
 

@@ -129,12 +129,19 @@ dialog::backdrop { background:#0008; }
 #tab-manual:not([hidden]) { display:flex; gap:12px; height:calc(100vh - 84px); overflow:hidden; }
 .manual-main { flex:1; min-width:0; display:flex; flex-direction:column; }
 .manual-main .toolbar { flex:none; }
-.building-picker { flex:none; width:300px; display:flex; flex-direction:column; gap:8px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; background:var(--panel); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
-.building-picker[hidden] { display:none; }
+.manual-sidebar { display:flex; flex:none; min-height:0; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+.manual-tabs { display:flex; flex-direction:column; gap:4px; padding:6px; border-right:1px solid var(--line); }
+.manual-tabs button { display:flex; align-items:center; gap:8px; text-align:left; white-space:nowrap; }
+.manual-tabs button > span:first-child { width:22px; text-align:center; }
+.manual-sidebar.collapsed .manual-tab-label { display:none; }
+.manual-sidebar.collapsed .manual-tabs { border-right:0; }
+.manual-panel { width:300px; display:flex; flex-direction:column; gap:8px; padding:10px 12px; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.manual-panel[hidden] { display:none; }
+.manual-panel > label { display:flex; flex-direction:column; gap:4px; color:var(--muted); }
+.manual-panel > label:has(input[type=checkbox]) { flex-direction:row; align-items:center; }
+.manual-panel > label input:not([type=checkbox]), .manual-panel > label select { width:100%; }
 .building-picker h2 { margin:0; }
 .building-picker .muted { color:var(--muted); font-weight:normal; }
-.building-picker > label { display:flex; flex-direction:column; gap:4px; color:var(--muted); }
-.building-picker > label input, .building-picker > label select { width:100%; }
 .building-category h3 { margin:8px 0 6px; font-size:14px; }
 .building-options { display:grid; grid-template-columns:1fr; gap:6px; }
 .building-option { display:grid; grid-template-columns:40px 1fr; grid-template-rows:auto auto; align-items:center; gap:2px 8px; min-width:0; text-align:left; }
@@ -147,6 +154,16 @@ dialog::backdrop { background:#0008; }
 .mnode.sel > rect { stroke:var(--accent); stroke-width:3; }
 .mnode.ghost { opacity:.6; pointer-events:none; }
 .mnode.bad > rect { stroke:var(--danger); fill:#d9534f44; }
+.m-blueprint-select { display:flex; align-items:center; gap:3px; width:100%; height:16px; padding:0 3px; font-size:10px; line-height:14px; text-align:left; }
+.m-blueprint-select span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.m-blueprint-select span:last-child { flex:none; }
+.m-blueprint-select:focus-visible { outline:1px solid var(--accent); outline-offset:-2px; }
+.m-blueprint-options { position:fixed; z-index:20; min-width:200px; max-width:min(320px, 100vw); max-height:min(320px, 100vh); overflow:auto; padding:4px; background:var(--panel); border:1px solid var(--line); border-radius:4px; box-shadow:0 4px 12px #0009; }
+.m-blueprint-options[hidden] { display:none; }
+.m-blueprint-options button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; border:0; background:none; }
+.m-blueprint-options button:hover, .m-blueprint-options button:focus-visible { background:#394351; outline:none; }
+.m-blueprint-options button[aria-checked="true"] { color:var(--accent); }
+.m-blueprint-options .icon { flex:none; }
 .mlabel { font-size:10px; }
 .mitem { cursor:move; }
 .mitem rect { fill:#27303b; stroke-width:1; }

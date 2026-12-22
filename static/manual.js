@@ -6,6 +6,7 @@ const CELL = 40, STORE_KEY = "manualPlan.v1";
 const mp = { nodes: [], links: [], rail: 120, view: { x: 40, y: 40, k: 1 }, grid: "lines", snap: true, edgeStyle: "bezier", nextId: 1, sel: null, place: null, drag: null, pending: null, mouse: { x: 0, y: 0 }, planId: null, planName: "", owner: "" };
 const mpPicker = { category: "", search: "" };
 const mpCategories = [...BUILDING_CATEGORIES, "other"];
+let mpBlueprintEditing = false;
 
 const parseArea = (s) => { const m = /^\s*(\d+)\s*\*\s*(\d+)\s*$/.exec(s || ""); return m ? [Number(m[1]), Number(m[2])] : null; };
 const sizesOf = (b) => [parseArea(b?.build_area), parseArea(b?.build_area2)].filter(Boolean);
@@ -529,11 +530,16 @@ function mpNodeSvg(n, ghost, bad, network) {
   const iconSize = Math.max(16, Math.min(areaW, areaH - LABEL_H));
   const blockH = iconSize + LABEL_H;
   const centerX = x + left + areaW / 2, iconY = y + top + areaH / 2 - blockH / 2;
+  const choices = mpBps(n.bid);
   let s = `<g class="mnode${sel ? " sel" : ""}${ghost ? " ghost" : ""}${bad ? " bad" : ""}" data-node="${n.id}">
     <title>${esc(b?.name)} (${n.w}*${n.h})${throughput ? " · " + esc(throughput) : ""}</title>
     <rect x="${x}" y="${y}" width="${px}" height="${py}" rx="4"/>
     ${iconSvg(b?.icon, b?.name, centerX - iconSize / 2, iconY, iconSize, "buildings")}
-    ${bp ? `<svg x="${x + left}" y="${iconY + iconSize}" width="${labelWidth}" height="${LABEL_H}" overflow="hidden">
+    ${!ghost && choices.length ? `<svg x="${x + left}" y="${iconY + iconSize}" width="${labelWidth}" height="${LABEL_H}" overflow="hidden">
+      <foreignObject width="${labelWidth}" height="${LABEL_H}">
+        <button xmlns="http://www.w3.org/1999/xhtml" class="m-blueprint-select" type="button" data-node-blueprint="${n.id}" aria-label="${esc(t("manual.blueprint"))}: ${esc(bp?.name ?? t("manual.chooseBuilding"))}" title="${esc(bp?.name ?? t("manual.blueprint"))}" aria-haspopup="menu" aria-expanded="false"><span>${esc(bp?.name ?? t("manual.chooseBuilding"))}</span><span aria-hidden="true">▾</span></button>
+      </foreignObject>
+    </svg>` : bp ? `<svg x="${x + left}" y="${iconY + iconSize}" width="${labelWidth}" height="${LABEL_H}" overflow="hidden">
       <title>${esc(baseName)}</title>
       <text x="${labelWidth / 2}" y="12" text-anchor="middle" class="mlabel">${esc(name)}</text>
     </svg>` : `<text x="${centerX}" y="${iconY + iconSize + 12}" text-anchor="middle" class="mlabel">${esc(name)}</text>`}`;
@@ -628,16 +634,6 @@ function mpRender() {
 }
 
 function mpToolbar() {
-  const n = mp.sel?.type === "n" ? mpNode(mp.sel.id) : null;
-  const sel = $("#m-bp");
-  const cur = n ? mpBps(n.bid) : [];
-  sel.innerHTML = cur.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("");
-  sel.disabled = !n || !cur.length;
-  if (n?.bp) sel.value = n.bp;
-  const target = mp.place && !mp.place.template ? { bid: mp.place.bid, size: mp.place.size } : n ? { bid: n.bid, size: n.w === sizesOf(buildingById(n.bid))[1]?.[0] && n.h === sizesOf(buildingById(n.bid))[1]?.[1] ? 1 : 0 } : null;
-  const sizes = target ? sizesOf(buildingById(target.bid)) : [];
-  $("#m-size").textContent = sizes.length ? sizes.map((z, i) => (i === target.size ? `[${z[0]}*${z[1]}]` : `${z[0]}*${z[1]}`)).join(" / ") : "–";
-  $("#m-size").disabled = sizes.length < 2;
   const selectedBuilding = mp.place && buildingById(mp.place.bid);
   $("#m-building-selected").textContent = selectedBuilding ? ` · ${selectedBuilding.name}` : "";
   $("#m-building-list").querySelectorAll("[data-building]").forEach((button) => {
@@ -645,13 +641,55 @@ function mpToolbar() {
     button.classList.toggle("selected", selected);
     button.setAttribute("aria-pressed", String(selected));
   });
-  $("#m-del").disabled = !mp.sel;
-  $("#m-reverse").disabled = mp.sel?.type !== "l";
   $("#m-template-save").disabled = !auth.user || !mpSelected().length;
   $("#m-template-place").disabled = !db.manualTemplates.length;
   $("#m-template-delete").disabled = !auth.user || !db.manualTemplates.length;
   $("#m-rail").value = String(mp.rail);
-  $("#m-rot-l").disabled = $("#m-rot-r").disabled = !((mp.place && !mp.place.template) || n);
+}
+
+function mpCloseBlueprintMenu(restoreFocus = false) {
+  const menu = $("#m-blueprint-options");
+  if (menu.hidden) return;
+  const trigger = $("#m-svg").querySelector(`[data-node-blueprint="${menu.dataset.node}"]`);
+  menu.hidden = true;
+  mpBlueprintEditing = false;
+  trigger?.setAttribute("aria-expanded", "false");
+  if (restoreFocus) trigger?.focus();
+}
+
+function mpOpenBlueprintMenu(trigger) {
+  const menu = $("#m-blueprint-options"), n = mpNode(Number(trigger.dataset.nodeBlueprint));
+  if (!n) return;
+  if (!menu.hidden && menu.dataset.node === String(n.id)) { mpCloseBlueprintMenu(); return; }
+  mpCloseBlueprintMenu();
+  menu.dataset.node = String(n.id);
+  menu.innerHTML = mpBps(n.bid).map((bp) => {
+    const item = itemById(bp.output_item_id);
+    return `<button type="button" role="menuitemradio" aria-checked="${bp.id === n.bp}" data-blueprint="${bp.id}"><span aria-hidden="true">${iconHtml(item?.icon, item?.name)}</span><span>${esc(bp.name)}</span></button>`;
+  }).join("");
+  menu.hidden = false;
+  mpBlueprintEditing = true;
+  trigger.setAttribute("aria-expanded", "true");
+  const anchor = trigger.getBoundingClientRect(), rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(0, Math.min(anchor.right - rect.width, window.innerWidth - rect.width))}px`;
+  menu.style.top = `${Math.max(0, anchor.bottom + rect.height <= window.innerHeight ? anchor.bottom : anchor.top - rect.height)}px`;
+  (menu.querySelector('[aria-checked="true"]') ?? menu.querySelector("button"))?.focus();
+}
+
+function mpChooseBlueprint(nodeId, blueprintId) {
+  const n = mpNode(nodeId);
+  if (n && mpBps(n.bid).some((bp) => bp.id === blueprintId)) {
+    const old = n.bp;
+    n.bp = blueprintId;
+    if (mp.links.some((l) => {
+      const [a, b] = mpEnds(l);
+      return a && b && (l.from === n.id || l.to === n.id) && !mpDirectMatches(a, b);
+    })) { n.bp = old; toast(t("manual.mismatch")); }
+    else { mpFixLinks(); mpSave(); }
+  }
+  mpCloseBlueprintMenu();
+  mpRender();
+  $("#m-svg").querySelector(`[data-node-blueprint="${nodeId}"]`)?.focus();
 }
 
 function mpFixLinks() {
@@ -766,6 +804,7 @@ function mpInit() {
   mpLoad();
 
   svg.addEventListener("mousedown", (e) => {
+    if (e.target.closest("[data-node-blueprint]")) return;
     mp.mouse = mpToWorld(e);
     svg.focus();
     if (e.button === 2) return;
@@ -827,6 +866,7 @@ function mpInit() {
   });
 
   window.addEventListener("mousemove", (e) => {
+    if (mpBlueprintEditing || e.target?.closest?.("[data-node-blueprint]")) return;
     mp.mouse = mpToWorld(e);
     if (!mp.drag && !mp.place && !mp.pending) return;
     const d = mp.drag;
@@ -876,6 +916,7 @@ function mpInit() {
 
   svg.addEventListener("wheel", (e) => {
     e.preventDefault();
+    mpCloseBlueprintMenu();
     const r = svg.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     const v = mp.view;
@@ -888,22 +929,34 @@ function mpInit() {
   }, { passive: false });
 
   document.addEventListener("keydown", (e) => {
+    if (!$("#m-blueprint-options").hidden) {
+      if (e.key === "Escape") { e.preventDefault(); mpCloseBlueprintMenu(true); }
+      return;
+    }
     if ($("#tab-manual").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     const key = e.key.toLowerCase();
     if (key === "x" && e.ctrlKey) { e.preventDefault(); mpCycleSize(); }
     else if (key === "c" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); mpCopy(); }
     else if (key === "v" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); mpPaste(); }
     else if (key === "r" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); mpRotate(e.shiftKey ? -1 : 1); }
+    else if (key === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); mpReverse(); }
     else if (["+", "=", "add"].includes(key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); mpChangeRail(1); }
     else if (["-", "_", "subtract"].includes(key) && !e.ctrlKey && !e.metaKey) { e.preventDefault(); mpChangeRail(-1); }
     else if (key === "delete" || key === "backspace") { e.preventDefault(); mpDelete(); }
     else if (key === "escape") { mp.place = null; mpCancelDrag(); mp.pending = null; mpRender(); }
   });
 
-  $("#m-picker-toggle").onclick = (e) => {
-    const hidden = $("#m-picker").toggleAttribute("hidden");
-    e.currentTarget.classList.toggle("active", !hidden);
-    e.currentTarget.setAttribute("aria-pressed", String(!hidden));
+  $("#m-tabs").onclick = (e) => {
+    const button = e.target.closest("[data-m-tab]");
+    if (!button) return;
+    const open = button.getAttribute("aria-expanded") !== "true";
+    for (const tab of $("#m-tabs").querySelectorAll("[data-m-tab]")) {
+      const active = open && tab === button;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-expanded", String(active));
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
+    }
+    $("#m-tabs").parentElement.classList.toggle("collapsed", !open);
   };
   $("#m-building-list").onclick = (e) => {
     const button = e.target.closest("[data-building]");
@@ -919,25 +972,29 @@ function mpInit() {
     mpPicker.search = e.target.value;
     renderBuildingPicker();
   };
-  $("#m-bp").onchange = (e) => {
-    const n = mp.sel?.type === "n" && mpNode(mp.sel.id);
-    if (n) {
-      const old = n.bp;
-      n.bp = Number(e.target.value);
-      if (mp.links.some((l) => {
-        const [a, b] = mpEnds(l);
-        return a && b && (l.from === n.id || l.to === n.id) && !mpDirectMatches(a, b);
-      })) { n.bp = old; toast(t("manual.mismatch")); }
-      else { mpFixLinks(); mpSave(); }
-    }
-    e.target.blur();
-    mpRender();
+  svg.addEventListener("click", (e) => {
+    const trigger = e.target.closest("[data-node-blueprint]");
+    if (trigger) mpOpenBlueprintMenu(trigger);
+  });
+  const blueprintMenu = $("#m-blueprint-options");
+  blueprintMenu.onclick = (e) => {
+    const option = e.target.closest("[data-blueprint]");
+    if (option) mpChooseBlueprint(Number(blueprintMenu.dataset.node), Number(option.dataset.blueprint));
   };
-  $("#m-size").onclick = mpCycleSize;
-  $("#m-rot-l").onclick = () => mpRotate(-1);
-  $("#m-rot-r").onclick = () => mpRotate(1);
-  $("#m-del").onclick = mpDelete;
-  $("#m-reverse").onclick = mpReverse;
+  blueprintMenu.onkeydown = (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const options = [...blueprintMenu.querySelectorAll("[data-blueprint]")];
+    const index = options.indexOf(document.activeElement);
+    options[(index + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length]?.focus();
+  };
+  document.addEventListener("mousedown", (e) => {
+    if (!blueprintMenu.hidden && !blueprintMenu.contains(e.target) && !e.target.closest("[data-node-blueprint]")) mpCloseBlueprintMenu();
+  });
+  document.addEventListener("focusin", (e) => {
+    if (!blueprintMenu.hidden && !blueprintMenu.contains(e.target) && !e.target.closest("[data-node-blueprint]")) mpCloseBlueprintMenu();
+  });
+  window.addEventListener("resize", () => mpCloseBlueprintMenu());
   $("#m-template-save").onclick = mpSaveTemplate;
   $("#m-template-place").onclick = mpPlaceTemplate;
   $("#m-template-delete").onclick = mpDeleteTemplate;

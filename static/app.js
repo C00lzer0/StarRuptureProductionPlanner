@@ -190,9 +190,9 @@ function pSnap(pos) {
 }
 
 function gridSvg(prefix, size, view, style) {
-  const mark = (step, color, width) => style === "dots"
+  const mark = (step, color, width) => style === "none" ? "" : style === "dots"
     ? [0, step].flatMap((x) => [0, step].map((y) => `<circle cx="${x}" cy="${y}" r="${width / view.k}" fill="${color}"/>`)).join("")
-    : `<path d="M${step} 0H0V${step}" fill="none" stroke="${color}" stroke-width="${width / view.k}"/>`;
+    : `<path d="M${step} 0H0V${step}" fill="none" stroke="${color}" stroke-width="${width / view.k}"${style === "ant" ? ` stroke-dasharray="${4 / view.k} ${4 / view.k}"` : ""}/>`;
   return `<pattern id="${prefix}-grid" width="${size}" height="${size}" patternUnits="userSpaceOnUse" patternTransform="translate(${view.x} ${view.y}) scale(${view.k})">${mark(size, "#313946", 1)}</pattern>
     <pattern id="${prefix}-grid5" width="${size * 5}" height="${size * 5}" patternUnits="userSpaceOnUse" patternTransform="translate(${view.x} ${view.y}) scale(${view.k})">${mark(size * 5, "#4a5568", 1.5)}</pattern>`;
 }
